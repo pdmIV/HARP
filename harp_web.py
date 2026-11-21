@@ -352,6 +352,7 @@ class HARPWebState:
     def close(self):
         self.alive = False
         self.heartbeat_thread.join(timeout=2)
+        harp.harp_callbacks.stop_all()
         HEARTBEAT.unlink(missing_ok=True)
         self.owner_heartbeat.unlink(missing_ok=True)
         if self.model_process is not None and self.model_process.poll() is None:
@@ -556,7 +557,23 @@ class HARPWebState:
                 harp.append_event(path, {"type": "root_approval_denied", "source": "local"})
                 harp.save_session(path, state)
                 return None
-            return self.submit("approved root command", lambda: harp.root_exec(path, command, quiet=True), session_id)
+            def run_approved_root():
+                harp.root_exec(path, command, quiet=True)
+                current = harp.load_session(path)
+                oracle = current.get("config", {}).get("oracle", {})
+                if (current.get("status") != "active" or current.get("pending_root_command") or
+                        (path / ".stop_session").exists() or (path / ".stop_local").exists() or
+                        current.get("mode") != "hybrid" or
+                        oracle.get("provider") not in ("nvidia_nim", "openai", "zai") or
+                        latest_activity(path)["oracle_stopped"] != "root_requested"):
+                    return
+                harp.append_event(path, {"type": "oracle_nim_resumed", "reason": "approved_root_command"})
+                try:
+                    harp_nim.run(path)
+                except Exception as error:
+                    harp.append_event(path, {"type": "oracle_nim_error", "error": str(error)[:300]})
+                    raise
+            return self.submit("approved root command", run_approved_root, session_id)
         decision = path / "approvals" / f"{request_id}.decision.json"
         if decision.exists():
             raise ValueError("Root request was already decided")

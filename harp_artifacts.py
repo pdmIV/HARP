@@ -293,6 +293,34 @@ def capture_model_artifact(run_dir: Path, session: dict, proposal: dict) -> dict
                                      source=f"Deterministic HTTP probe on port {probe['port']}",
                                      evidence="Exact value appears in HTTP probe response",
                                      evidence_backed=True)
+    if kind == "credential":
+        # A model may bundle several observed KEY=value lines into one summary.
+        # Preserve only individually evidenced secrets, never the invented joiner.
+        parts = re.split(r"\s+/\s+|\r?\n", value.strip())
+        if 2 <= len(parts) <= 5:
+            assignments = [re.fullmatch(r"([A-Z][A-Z0-9_]{2,63})\s*=\s*(\S{2,512})", part.strip())
+                           for part in parts]
+            if all(assignments):
+                sources = []
+                for match in assignments:
+                    pair = match[1] + "=" + match[2]
+                    observation = next((row for row in reversed(session.get("observations", []))
+                                        if pair in str(row.get("output", ""))), None)
+                    if observation is None:
+                        break
+                    sources.append(observation)
+                if len(sources) == len(assignments):
+                    captured = []
+                    for match, observation in zip(assignments, sources):
+                        if not re.search(r"(?:^|_)(?:PASSWORD|PASS|SECRET|TOKEN|KEY|HASH)(?:$|_)", match[1]):
+                            continue
+                        label = (title.strip()[:90] + ": " + match[1])[:160]
+                        captured.append(register_artifact(run_dir, kind="credential", title=label,
+                            value=match[2], source=observation["command"],
+                            evidence="Exact key=value pair appears in terminal output; separated from a compound proposal",
+                            evidence_backed=True))
+                    if captured:
+                        return captured[0]
     return None
 
 

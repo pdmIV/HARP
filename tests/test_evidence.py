@@ -32,6 +32,89 @@ def state():
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_startup_http_probe_is_citeable_without_terminal_observation(self):
+        session = {"target": "192.0.2.10", "planning_protocol": 2, "status": "active",
+                   "config": {"oracle": {"web_search_enabled": False}}, "observations": [],
+                   "recon": [{"port": 443, "protocol": "tcp", "service": "http"}],
+                   "http_probes": [{"port": 443, "status": 200,
+                                    "url": "https://portal.example.test/"}]}
+        item = check("enumerate", "web.application")
+        item["evidence"] = [{"http_probe": 1}]
+        self.assertIsNone(evidence.check_issue({"check": item}, session))
+        item["evidence"] = [{"http_probe": 2}]
+        self.assertEqual(evidence.check_issue({"check": item}, session),
+                         "Unknown HTTP probe evidence index.")
+
+    def test_planning_references_drop_bad_quotes_without_losing_valid_sources(self):
+        session = state()
+        item = check()
+        item["evidence"] = [{"observation": 1, "quote": "paraphrased command output"},
+                            {"recon": 3}, {"observation": 9}]
+        decision = {"check": item}
+        warnings = evidence.normalize_check_references(decision, session)
+        self.assertEqual(item["evidence"], [{"observation": 1}])
+        self.assertEqual(len(warnings), 3)
+        self.assertIsNone(evidence.check_issue(decision, session))
+        self.assertIsNone(evidence.check_issue({"check": {**check(), "evidence": []}}, session))
+        malformed = {"check": {**check(), "evidence": "unverified quote"}}
+        self.assertEqual(evidence.normalize_check_references(malformed, session),
+                         ["Discarded a malformed evidence list"])
+        self.assertIsNone(evidence.check_issue(malformed, session))
+
+    def test_invalid_startup_citation_does_not_block_hosted_delegation(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            fixtures.HarpTests.make_session(self, path)
+            session = harp.load_session(path)
+            session["recon"] = [{"port": 443, "protocol": "tcp", "service": "https"}]
+            session["http_probes"] = [{"port": 443, "scheme": "https", "status": 301}]
+            session["planning_protocol"] = 2
+            session["config"]["oracle"] = {"provider": "zai", "model": "glm-5.3",
+                                            "web_search_enabled": False, "max_cycles": 1,
+                                            "steps_per_cycle": 1}
+            harp.save_session(path, session)
+            item = check("enumerate", "web.application")
+            item["evidence"] = [{"observation": 1, "quote": "301 Moved Permanently"}]
+            decision = {"plan": "Identify the named web service", "objective": "Inspect the HTTPS redirect",
+                        "stop": False, "check": item}
+            with patch.object(harp_zai, "chat", return_value={"choices": [{"message": {
+                    "content": json.dumps(decision)}}]}), patch.object(harp, "delegate") as delegate:
+                harp_nim.run(path)
+            delegate.assert_called_once()
+            events = [json.loads(line) for line in (path / "events.jsonl").read_text().splitlines()]
+            self.assertIn("oracle_check_evidence_adjusted", [event["type"] for event in events])
+            self.assertNotIn("oracle_strategy_rejected", [event["type"] for event in events])
+
+    def test_hosted_oracle_can_delegate_from_startup_https_probe(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            fixtures.HarpTests.make_session(self, path)
+            session = harp.load_session(path)
+            session["target"] = "192.0.2.10"
+            session["recon"] = [{"port": 443, "protocol": "tcp", "service": "http"}]
+            session["http_probes"] = [{"port": 443, "scheme": "https", "status": 200,
+                                       "url": "https://portal.example.test/",
+                                       "responses": [{"status": 301, "location": "https://portal.example.test/"}]}]
+            session["planning_protocol"] = 2
+            session["config"]["oracle"] = {"provider": "zai", "model": "glm-5.3",
+                                            "web_search_enabled": False, "max_cycles": 1,
+                                            "steps_per_cycle": 1}
+            harp.save_session(path, session)
+            item = check("enumerate", "web.application")
+            item["evidence"] = [{"http_probe": 1}]
+            decision = {"plan": "Inspect the named web application", "objective": "Read the web landing page",
+                        "stop": False, "check": item}
+            def chat(_cfg, body, **_kwargs):
+                context = json.loads(body["messages"][1]["content"])
+                self.assertEqual(context["http_probes"][0]["url"], "https://portal.example.test/")
+                return {"choices": [{"message": {"content": json.dumps(decision)}}]}
+            with patch.object(harp_zai, "chat", side_effect=chat), \
+                 patch.object(harp, "delegate") as delegate:
+                harp_nim.run(path)
+            delegate.assert_called_once()
+            events = [json.loads(line) for line in (path / "events.jsonl").read_text().splitlines()]
+            self.assertNotIn("oracle_strategy_rejected", [event["type"] for event in events])
+
     def test_modestly_long_check_fields_preserve_the_proposed_action(self):
         session = state()
         item = check()
@@ -236,7 +319,7 @@ Cannot connect: NT_STATUS_ACCESS_DENIED
         item["evidence"] = [{"observation": 1, "quote": "[*] Testing share QUEUE\n[+] Mapping: OK"}]
         self.assertIsNone(evidence.check_issue({"check": item}, session))
         item["evidence"][0]["quote"] = "[*] Testing share QUEUE\n[+] Mapping: DENIED"
-        self.assertIn("exact retained terminal", evidence.check_issue({"check": item}, session))
+        self.assertIn("does not match the retained terminal", evidence.check_issue({"check": item}, session))
 
     def test_shell_selection_preserves_scope_and_checks_the_selected_interpreter(self):
         script = 'printf sample | cat\nrc=${PIPESTATUS[0]}\nexit "$rc"'

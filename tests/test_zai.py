@@ -220,7 +220,8 @@ class ZAITests(unittest.TestCase):
         self.assertEqual(ledger[0]["cached_input_tokens"], 60)
         self.assertEqual(ledger[0]["finish_reason"], "stop")
 
-    def watched_stream(self, lines, *, cancelled=None, **limits):
+    def watched_stream(self, lines, *, cancelled=None, oracle=False,
+                       no_answer_timeout_seconds=None, **limits):
         """Exercise real blocking reads with short watchdog limits, no network."""
         release = threading.Event()
         class Response:
@@ -230,12 +231,16 @@ class ZAITests(unittest.TestCase):
             def close(self): release.set()
             def __iter__(self): return lines(release)
         progress = []
+        cfg = self.config()
+        if no_answer_timeout_seconds is not None:
+            cfg["no_answer_timeout_seconds"] = no_answer_timeout_seconds
+        body = {"messages": [], **({"harp_role": "oracle"} if oracle else {})}
         with patch.object(harp_zai, "key", return_value="key"), \
              patch.object(harp_zai.urllib.request, "urlopen", return_value=Response()), \
              patch.multiple(harp_zai, WATCH_INTERVAL_SECONDS=0.005,
                             PROGRESS_INTERVAL_SECONDS=0.01, **limits):
             try:
-                return harp_zai.chat(self.config(), {"messages": []}, cancelled=cancelled,
+                return harp_zai.chat(cfg, body, cancelled=cancelled,
                                      on_progress=progress.append), progress
             finally:
                 self.last_progress = progress
@@ -294,6 +299,50 @@ class ZAITests(unittest.TestCase):
                 release.wait(0.005)
         with self.assertRaisesRegex(TimeoutError, "request_deadline"):
             self.watched_stream(lines, PROXY_REQUEST_SECONDS=0.08)
+
+    def test_oracle_reasoning_without_answer_hits_configurable_watchdog(self):
+        def lines(release):
+            while not release.is_set():
+                yield self.delta("reasoning_content", "thinking")
+                yield b"\n"
+                release.wait(0.005)
+        with self.assertRaises(harp_zai.NoAnswerTimeout):
+            self.watched_stream(lines, oracle=True, no_answer_timeout_seconds=0.08,
+                                MAX_REQUEST_SECONDS=1)
+        self.assertEqual(self.last_progress[-1]["reason"], "oracle_no_answer_timeout")
+        self.assertEqual(self.last_progress[-1]["content_chars"], 0)
+
+    def test_oracle_answer_content_disables_no_answer_watchdog(self):
+        def lines(release):
+            yield self.delta("content", '{"plan":"')
+            yield b"\n"
+            for _ in range(25):
+                yield self.delta("content", "continued")
+                yield b"\n"
+                release.wait(0.005)
+            yield self.delta("content", '"}')
+            yield b"\n"
+            yield b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+            yield b"\n"
+            yield b"data: [DONE]\n\n"
+        data, _progress = self.watched_stream(lines, oracle=True,
+            no_answer_timeout_seconds=0.08, MAX_REQUEST_SECONDS=1)
+        self.assertIn("continued", data["choices"][0]["message"]["content"])
+
+    def test_oracle_no_answer_watchdog_can_be_disabled(self):
+        def lines(release):
+            for _ in range(20):
+                yield self.delta("reasoning_content", "thinking")
+                yield b"\n"
+                release.wait(0.005)
+            yield self.delta("content", '{"plan":"ready"}')
+            yield b"\n"
+            yield b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+            yield b"\n"
+            yield b"data: [DONE]\n\n"
+        data, _progress = self.watched_stream(lines, oracle=True,
+            no_answer_timeout_seconds=0, MAX_REQUEST_SECONDS=1)
+        self.assertEqual(data["choices"][0]["message"]["content"], '{"plan":"ready"}')
 
     def test_cancel_and_deadline_work_while_reader_is_blocked(self):
         def lines(release):

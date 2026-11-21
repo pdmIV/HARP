@@ -16,11 +16,26 @@ prerequisite checks. Client banners and protocol compatibility values are not se
 package releases. RPC/signing/tool errors do not disprove another working operation.
 For every continuing decision provide check:{action:one of allowed_check_actions,
 hypothesis, fact, resource,
-principal, evidence:[{observation:1,quote:"exact output"}] (or {recon:1}),
+principal, evidence:[{observation:1}] (optional exact quote; or {recon:1} or
+{http_probe:1}),
 expected_positive, expected_negative}. Use a stable fact/resource/principal across
 equivalent tools; for a repeated check state retry_reason explaining changed evidence
 or a specific transport limitation. Record only a concise test rationale, not private
 reasoning. The capability ledger contains observed output, not verified exploitability.
+Startup http_probes are also citeable as {http_probe:1}; they are not terminal
+observations. Use their status, Location, final URL and response body before repeating
+a web probe. For a named HTTPS virtual host, connect to the same authorized target IP
+with a pinned Host/SNI resolution; a redirect hostname alone does not expand scope.
+Evidence references are planning context, not a reason to stall an otherwise bounded
+check. Prefer a valid source index without a quote to an invented or paraphrased quote.
+For a web service, first inspect the followed landing page, links, forms, scripts,
+redirects, TLS names, robots.txt and sitemap.xml. Then choose one bounded directory
+or subdomain/virtual-host discovery task if the visible site leaves an access path unknown.
+Use an evidence-supported hostname/domain, pin requests to the authorized target,
+compare responses with a nonexistent-name/path baseline, and inspect an exact
+installed wordlist before use. Treat DNS discovery and HTTP virtual hosts separately.
+Report distinct routes and application behavior, not only hit counts; avoid repeating
+completed startup probes or scanning unrelated hosts.
 Aim for concise check text (about 500 characters per descriptive field); the accepted
 limit is 4096 for hypothesis, fact, expected outcomes and research_decision. Preserve
 the chosen action when correcting an oversized field. Resource/principal limits are 500.
@@ -87,6 +102,10 @@ verify the exact local file exists. A failed creation/upload is a tool error, no
 a negative target test. Do not poll a probe whose required input was never sent.
 Use recon_coverage to reuse completed startup scans. Repeat only for a stated
 coverage gap, changed route/access, or a recorded scan/transport failure.
+For a delegated web discovery task, inspect visible routes before a bounded content
+or virtual-host list. Check baseline responses to filter wildcard redirects and
+soft-404 pages, then report actual distinct pages or host behavior. Keep HTTPS
+requests pinned to the target IP while supplying the intended hostname for Host/SNI.
 """
 
 

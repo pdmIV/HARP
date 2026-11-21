@@ -21,13 +21,14 @@ import harp_research
 import harp_strategy
 import harp_evidence
 import harp_whippet
+import harp_zai
 
 BASE = "https://integrate.api.nvidia.com/v1"
 RECOVERABLE_STOPS = {"three_unproductive_commands", "null_auth_denied", "repeated_command",
                      "repeated_output", "missing_command", "invalid_replies",
                      "command_validation_failed", "repeated_or_excessive_memory_query",
                      "oracle_requested", "whippet_query_rejected", "monitoring_stalled", "model_call_budget",
-                     "proxy_timeout"}
+                     "proxy_timeout", "callback_listener_error"}
 FATAL_STOPS = {"operator_stop", "root_requested", "invalid_root_request", "whippet_batch_error"}
 
 
@@ -330,7 +331,8 @@ def oracle_history(run_dir: Path) -> dict:
             steps = event["local_steps"]
             previous = history["last_local_steps"]
             no_evidence = event.get("new_evidence") == 0 if "new_evidence" in event else previous == steps
-            history["stall_cycles"] = history["stall_cycles"] + 1 if no_evidence else 0
+            history["stall_cycles"] = (0 if event.get("reason") == "root_requested" else
+                                       history["stall_cycles"] + 1 if no_evidence else 0)
             history["last_local_steps"] = steps
         elif kind == "oracle_nim_stopped":
             last_stop = event
@@ -351,6 +353,7 @@ def oracle_decision(run_dir: Path, cfg: dict, effort: str, effort_source: str,
         if harp.load_session(run_dir).get("status") != "active":
             return None
         started = time.monotonic()
+        no_answer_retry = False
         while True:
             if (any((run_dir / name).exists() for name in (".stop_session", ".stop_local"))
                     or harp.load_session(run_dir).get("status") != "active"):
@@ -361,6 +364,30 @@ def oracle_decision(run_dir: Path, cfg: dict, effort: str, effort_source: str,
             except InterruptedError:
                 harp.append_event(run_dir, {"type": "oracle_nim_stopped", "reason": "operator_stop"})
                 return None
+            except harp_zai.NoAnswerTimeout:
+                harp.append_event(run_dir, {"type": "oracle_no_answer_timeout",
+                    "attempt": attempt + 1, "seconds": round(time.monotonic() - started, 2),
+                    "usage_unknown": True})
+                if attempt:
+                    harp.append_event(run_dir, {"type": "oracle_nim_stopped",
+                                                "reason": "oracle_no_answer_timeout"})
+                    return None
+                body["reasoning_effort"] = (
+                    "high" if body.get("reasoning_effort", effort) == "max" else "low")
+                original_wait = int(cfg.get("no_answer_timeout_seconds", 300))
+                body["no_answer_timeout_seconds"] = max(60, original_wait // 2)
+                body["messages"] = [*body["messages"][:2], {"role": "user", "content":
+                    "The previous oracle request produced no answer content before its wait limit. "
+                    "No action was accepted. Return one concise JSON decision from the retained "
+                    "evidence. Choose one narrow diagnostic objective if a full implementation "
+                    "cannot be completed now."}]
+                harp.append_event(run_dir, {"type": "oracle_output_retry_adjusted",
+                    "attempt": attempt + 2, "reason": "no_answer_timeout",
+                    "reasoning_effort": body["reasoning_effort"],
+                    "max_tokens": body["max_tokens"],
+                    "no_answer_timeout_seconds": body["no_answer_timeout_seconds"]})
+                no_answer_retry = True
+                break
             except (TimeoutError, ConnectionError, urllib.error.URLError) as error:
                 # Only retry transport failures, before accepting or executing any decision.
                 # HTTP failures retain their existing diagnostics and are not timeouts.
@@ -380,6 +407,8 @@ def oracle_decision(run_dir: Path, cfg: dict, effort: str, effort_source: str,
                         or harp.load_session(run_dir).get("status") != "active"):
                     return None
                 time.sleep(transport_retries)
+        if no_answer_retry:
+            continue
         usage = reply.get("usage") or {}
         choice = (reply.get("choices") or [{}])[0]
         message = choice.get("message") or {}
@@ -389,19 +418,20 @@ def oracle_decision(run_dir: Path, cfg: dict, effort: str, effort_source: str,
             import harp_openai
             cache_metrics = harp_openai.usage_metrics(cfg, usage)
         elif cfg.get("provider") == "zai":
-            import harp_zai
             cache_metrics = harp_zai.usage_metrics(cfg, usage)
         seconds = round(time.monotonic() - started, 2)
+        attempt_effort = body.get("reasoning_effort", effort)
+        attempt_effort_source = "length_retry" if attempt_effort != effort else effort_source
         call = {"model": cfg["model"], "prompt_tokens": int(usage.get("prompt_tokens") or 0),
                 "completion_tokens": int(usage.get("completion_tokens") or 0), **cache_metrics,
-                "reasoning_effort": effort, "effort_source": effort_source,
+                "reasoning_effort": attempt_effort, "effort_source": attempt_effort_source,
                 "adaptive_reasoning": harp_effort.enabled(cfg), "seconds": seconds,
                 "format_attempt": attempt + 1}
         current = harp.load_session(run_dir)
         current.setdefault("oracle_calls", []).append(call)
         harp.save_session(run_dir, current)
         harp.append_event(run_dir, {"type": "oracle_nim_usage", "model": cfg["model"],
-            "reasoning_effort": effort, "effort_source": effort_source, **cache_metrics,
+            "reasoning_effort": attempt_effort, "effort_source": attempt_effort_source, **cache_metrics,
             "input_tokens": usage.get("prompt_tokens"), "output_tokens": usage.get("completion_tokens"),
             "seconds": seconds, "finish_reason": choice.get("finish_reason"),
             "content_chars": len(content), "reasoning_chars": len(message.get("reasoning_content") or ""),
@@ -433,11 +463,40 @@ def oracle_decision(run_dir: Path, cfg: dict, effort: str, effort_source: str,
                 "field_types": {k: type(decision[k]).__name__ for k in
                     ("plan", "objective", "implementation", "oracle_command", "stop")
                     if isinstance(decision, dict) and k in decision}})
+            truncated = choice.get("finish_reason") == "length"
+            content_started = bool(content.strip())
+            limit = (131072 if cfg.get("provider") == "zai" else 32768
+                     if cfg.get("provider") == "openai" else int(body["max_tokens"]))
+            if truncated and (attempt >= 2 or not content_started and attempt >= 1 or
+                              content_started and int(body["max_tokens"]) >= limit):
+                harp.append_event(run_dir, {"type": "oracle_nim_stopped",
+                                            "reason": "oracle_output_exhausted"})
+                return None
             if attempt < 2:
+                if truncated:
+                    if content_started:
+                        previous_tokens = int(body["max_tokens"])
+                        body["max_tokens"] = min(limit, max(previous_tokens + 4096,
+                                                            previous_tokens * 2))
+                        retry_reason = "answer_truncated"
+                    else:
+                        if cfg.get("provider") in ("zai", "openai") and effort == "max":
+                            body["reasoning_effort"] = "high"
+                        if cfg.get("provider") == "zai" and cfg.get("no_answer_timeout_seconds", 300):
+                            body["no_answer_timeout_seconds"] = max(
+                                60, int(cfg.get("no_answer_timeout_seconds", 300)) // 2)
+                        retry_reason = "reasoning_only"
+                    harp.append_event(run_dir, {"type": "oracle_output_retry_adjusted",
+                        "attempt": attempt + 2, "reason": retry_reason,
+                        "reasoning_effort": body.get("reasoning_effort", effort),
+                        "max_tokens": body["max_tokens"],
+                        "no_answer_timeout_seconds": body.get("no_answer_timeout_seconds")})
                 # Do not replay malformed output or reasoning as executable instructions.
                 body["messages"] = [*body["messages"][:2], {"role": "user", "content":
                     "FORMAT RETRY: Your last reply was rejected; no action was executed. "
                     "Return one complete JSON object only, without prose or markdown. "
+                    "Keep this decision compact; if a complete implementation will not fit, "
+                    "choose one bounded diagnostic objective and omit implementation. "
                     "Keep all model-authored prose in English. "
                     "Use boolean stop and a string plan. Omit unused optional fields. "
                     'For Bash implementation code, include "shell":"bash"; HARP can also select Bash automatically. '
@@ -503,6 +562,7 @@ def run(run_dir: Path) -> None:
             if item.get("kind") in {"credential", "document", "image", "other"} and item.get("evidence_backed")
         ][-8:]
         context = {"target": session["target"], "objective": session["config"]["objective"],
+                   "runtime": session.get("runtime", session["config"].get("runtime")),
                    "htb_vpn_ip": session["config"].get("htb_vpn_ip", ""),
                    "network_policy": session["config"].get("network_policy", "internal_lab"),
                    "workspace": session.get("workspace", "/workspace"),
@@ -536,6 +596,7 @@ def run(run_dir: Path) -> None:
             context["unverified_research"] = harp_research.context(run_dir, session)
             context["research_feedback"] = session.get("oracle_research_feedback")
             context["candidate_review_feedback"] = session.get("candidate_review_feedback")
+            context["candidate_pivot"] = harp_research.candidate_pivot(session, research_state)
             context["research_turns_remaining"] = max(0, harp_research.MAX_ORACLE_TURNS - research_turns)
             context["research_opportunity"] = harp_research.opportunity(session)
             checkpoint = harp_research.decision_checkpoint(session, research_state)
@@ -570,7 +631,7 @@ def run(run_dir: Path) -> None:
             if cfg.get("provider") == "openai":
                 import harp_openai
                 if harp_effort.enabled(cfg):
-                    body = {**body, "reasoning_effort": effort}
+                    body = {**body, "reasoning_effort": body.get("reasoning_effort", effort)}
                 return harp_openai.chat(request_cfg, {**body, "harp_role": "oracle"})
             if cfg.get("provider") == "zai":
                 import harp_zai
@@ -597,6 +658,13 @@ def run(run_dir: Path) -> None:
                 "For VPN reverse callbacks, use htb_vpn_ip from context as the operator's advertised VPN "
                 "address when set; it is not an authorized target. Never guess from a container, WSL, "
                 "or LAN interface. If unset in VPN mode, first delegate verification of the correct callback address. "
+                "When runtime is wsl and HARP runs on Windows, the configured VPN address belongs to Windows. "
+                "Do not author a Kali listener binding to it or assume a wildcard WSL bind forwards VPN traffic. "
+                "For HTTP callbacks, delegate a standalone callback_listener start action (port may be 0), "
+                "verify its returned Windows bind address and port. A Kali-to-Windows self-test through "
+                "HARP's terminal can diagnose routing, but a failed self-test does not prove the target "
+                "cannot reach Windows. Poll with callback_listener status and stop it afterward. "
+                "A failed bind or missing delivery is not a negative target test. "
                 "When a relevant image has been downloaded into the session Kali workspace and "
                 "proxy_image_input_available is true, delegate reading that exact file using read_image. "
                 "The proxy can also preserve relevant evidence using capture_file. Preserved image bytes "
@@ -669,6 +737,10 @@ def run(run_dir: Path) -> None:
             return
         plan = str(decision.get("plan", "")).strip()[:1000]
         if not decision.get("stop"):
+            evidence_warnings = harp_evidence.normalize_check_references(decision, session)
+            if evidence_warnings:
+                harp.append_event(run_dir, {"type": "oracle_check_evidence_adjusted",
+                                            "warnings": evidence_warnings})
             issue = harp_evidence.check_issue(decision, session)
             if not issue:
                 issue = harp_research.review_issue(decision, session)
@@ -870,7 +942,7 @@ def run(run_dir: Path) -> None:
             harp_evidence.progress(session, row)
         progressed = bool(set(harp_evidence.sync(session)["seen"]) - before_evidence)
         harp.save_session(run_dir, session)
-        stall_cycles = 0 if progressed else stall_cycles + 1
+        stall_cycles = 0 if progressed or stop_reason == "root_requested" else stall_cycles + 1
         if stall_cycles >= 3:
             harp.append_event(run_dir, {"type": "oracle_nim_stopped", "reason": "no_progress",
                                         "detail": "Three delegations produced no distinct target evidence; polling and errors are not progress"})

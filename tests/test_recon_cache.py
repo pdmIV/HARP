@@ -68,6 +68,44 @@ class ReconCacheTests(unittest.TestCase):
         self.run_startup_case('<nmaprun><host/><runstats><finished exit="success"/>'
                               '</runstats></nmaprun>')
 
+    def test_legacy_cache_refreshes_only_https_probe_once(self):
+        cfg = self.config()
+        commands = []
+        class FakeTerminal:
+            name = "fake-kali"
+            event_dir = None
+            recon_mode = False
+            recon_stage = ""
+            def __init__(self, _cfg): pass
+            def __enter__(self): return self
+            def __exit__(self, *_args): pass
+            def run(self, command, _timeout, **_kwargs):
+                commands.append(command)
+                output = ("HTTP/1.1 301 Moved Permanently\r\nLocation: https://portal.example.test/\r\n\r\n"
+                          if len(commands) == 1 else "HTTP/1.1 200 OK\r\n\r\nPortal")
+                return {"command": command, "exit_code": 0, "seconds": .1,
+                        "output": output, "truncated": False, "as_root": False}
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp, \
+             patch.object(harp, "KaliTerminal", FakeTerminal), \
+             patch.object(harp, "docker", return_value="image-id"), \
+             patch.object(harp, "ensure_seclists"), \
+             patch.object(harp, "ensure_whippet"), \
+             contextlib.redirect_stdout(io.StringIO()):
+            root = Path(temp)
+            snapshot = self.snapshot(cfg)
+            snapshot["recon"] = [{"port": 443, "protocol": "tcp", "service": "http"}]
+            snapshot["http_probes"] = [{"port": 443, "scheme": "https", "status": 301}]
+            harp.save_recon_snapshot(root, cfg, snapshot)
+            first = harp.load_session(harp.start_session(cfg, root))
+            self.assertEqual(first["recon_stage"], "Reused")
+            self.assertEqual(first["http_probes"][0]["status"], 200)
+            self.assertEqual(len(commands), 2)
+            self.assertTrue(all(command.startswith("curl ") for command in commands))
+            self.assertEqual(harp.find_recon_snapshot(root, cfg)["http_probe_version"], 2)
+            second = harp.load_session(harp.start_session(cfg, root))
+            self.assertEqual(second["http_probes"], first["http_probes"])
+            self.assertEqual(len(commands), 2)
+
     def run_startup_case(self, output):
         cfg = self.config()
         commands = []

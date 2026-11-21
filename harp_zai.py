@@ -25,6 +25,10 @@ PROGRESS_INTERVAL_SECONDS = 5
 WATCH_INTERVAL_SECONDS = 0.25
 
 
+class NoAnswerTimeout(TimeoutError):
+    """Oracle streamed no answer content within the operator's wait budget."""
+
+
 def validate(config: dict) -> None:
     if config.get("model") not in MODELS:
         raise ValueError("Choose glm-5.3 or glm-5.3-flash for Z.AI")
@@ -70,7 +74,7 @@ def response_body(config: dict, body: dict) -> dict:
             "response_format": {"type": "json_object"},
             "max_tokens": int(body.get("max_tokens", config.get("max_tokens", 8192))),
             "thinking": {"type": "enabled"},
-            "reasoning_effort": config.get("reasoning_effort", "low")}
+            "reasoning_effort": body.get("reasoning_effort", config.get("reasoning_effort", "low"))}
     if "temperature" in config:
         payload["temperature"] = float(config["temperature"])
     if "top_p" in config:
@@ -148,6 +152,8 @@ def chat(config: dict, body: dict, *, cancelled=None, on_progress=None) -> dict:
     first_limit = (harp_effort.read_timeout_seconds(payload["reasoning_effort"])
                    if oracle else PROXY_FIRST_OUTPUT_SECONDS)
     total_limit = MAX_REQUEST_SECONDS if oracle else PROXY_REQUEST_SECONDS
+    no_answer_limit = (float(body.get("no_answer_timeout_seconds",
+                                  config.get("no_answer_timeout_seconds", 300))) if oracle else 0)
     started = time.monotonic()
     lock = threading.Lock()
     aborted = threading.Event()
@@ -209,13 +215,17 @@ def chat(config: dict, body: dict, *, cancelled=None, on_progress=None) -> dict:
                 raise InterruptedError("Model request stopped by operator")
             now = time.monotonic()
             with lock:
-                last_output, phase = state["last_output"], state["phase"]
+                last_output, phase, content_chars = (state["last_output"], state["phase"],
+                                                     state["content_chars"])
             reason = ("request_deadline" if now - started >= total_limit else
+                      "oracle_no_answer_timeout" if no_answer_limit and not content_chars
+                      and now - started >= no_answer_limit else
                       "first_output_timeout" if last_output is None and now - started >= first_limit else
                       "stream_idle_timeout" if last_output is not None and now - last_output >= STREAM_IDLE_SECONDS else None)
             if reason:
                 report("timed_out", reason)
-                raise TimeoutError(f"Z.AI {reason}; no model action was accepted")
+                error_type = NoAnswerTimeout if reason == "oracle_no_answer_timeout" else TimeoutError
+                raise error_type(f"Z.AI {reason}; no model action was accepted")
             if phase != last_phase or now - last_report >= PROGRESS_INTERVAL_SECONDS:
                 report()
                 last_report, last_phase = now, phase

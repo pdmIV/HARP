@@ -654,6 +654,7 @@
     $("oracleTemperature").value = oracle.temperature ?? 1;
     $("oracleTopP").value = oracle.top_p ?? 0.95;
     $("oracleReply").value = oracle.max_tokens || 16384;
+    $("oracleNoAnswerTimeout").value = oracle.no_answer_timeout_seconds ?? 300;
     $("oracleEvidence").value = oracle.evidence_depth || "compact";
     $("proxyReasoning").value = local.reasoning_effort || "low";
     setModelOptions("oracleModel", [], oracle.model || "");
@@ -716,7 +717,8 @@
                max_cycles: Number($("oracleCycles").value), steps_per_cycle: Number($("oracleSteps").value),
                unlimited_budget: $("oracleUnlimited").checked,
                evidence_depth: $("oracleEvidence").value,
-               max_tokens: $("oracleProvider").value === "zai" ? Number($("oracleReply").value) : $("oracleProvider").value === "openai" ? 4096 : 1024}
+               max_tokens: $("oracleProvider").value === "zai" ? Number($("oracleReply").value) : $("oracleProvider").value === "openai" ? 4096 : 1024,
+               no_answer_timeout_seconds: Number($("oracleNoAnswerTimeout").value)}
     };
   }
 
@@ -781,6 +783,11 @@
       const artifact = action.artifact ? `\nArtifact: ${action.artifact.title} — ${action.artifact.value}` : "";
       return [`Proxy model · step ${event.step}`, action.thought || "Action selected", command + artifact];
     }
+    if (kind === "callback_listener_started") return ["Windows callback listener ready", `Listening on ${event.address}:${event.port}`, "Check reachability before sending a payload"];
+    if (kind === "callback_received") return ["HTTP callback received", `${event.callback?.method || "HTTP"} from ${event.callback?.remote_address || "unknown"}`, event.callback?.path || ""];
+    if (kind === "callback_listener_stopped") return ["Callback listener stopped", `${event.received || 0} requests received`, ""];
+    if (kind === "local_callback_action") return ["Proxy callback control", `${event.operation} · ${event.result?.status || "unknown"}`, `${event.result?.received || 0} requests received`];
+    if (kind === "callback_listener_error") return ["Callback listener failed", event.error || "Unable to bind on Windows", ""];
     if (kind === "terminal_output") return ["Terminal output", event.command || "", event.text || ""];
     if (kind === "local_terminal" || kind === "oracle_terminal" || kind === "approved_root_terminal") {
       const result = event.result || {};
@@ -791,7 +798,7 @@
     if (kind === "deeper_port_discovery") return ["Slower port sweep", `${(event.findings || []).length} open TCP ports found`, event.result?.command || ""];
     if (kind === "ad_port_check") return ["AD port check", `${(event.findings || []).length} open TCP ports confirmed`, event.result?.command || ""];
     if (kind === "deterministic_recon") return ["Version detection complete", `${(event.findings || []).length} open services identified`, event.result?.command || ""];
-    if (kind === "deterministic_http_probe") return ["HTTP probe", `Port ${event.probe?.port} · status ${event.probe?.status || "unknown"}`, event.probe?.body_excerpt || ""];
+    if (kind === "deterministic_http_probe") return ["Web probe", `${event.probe?.url || `Port ${event.probe?.port}`} · status ${event.probe?.status || "unknown"}`, event.probe?.location ? `Redirect: ${event.probe.location}` : event.probe?.body_excerpt || ""];
     if (kind === "deterministic_smb_probe") return ["SMB probe", `${event.probe?.option || ""} · exit ${event.probe?.exit_code}`, event.probe?.output_excerpt || ""];
     if (kind === "deterministic_recon_retry") return ["Version scan retry", `${(event.findings || []).length} open services identified`, event.result?.command || ""];
     if (kind === "recon_fallback") return ["Port sweep retained", "Version scan was filtered; using the open ports from the initial sweep", ""];
@@ -801,6 +808,8 @@
     if (kind === "oracle_nim_usage") return ["Oracle response", `${event.input_tokens ?? "?"} input / ${event.output_tokens ?? "?"} output tokens / ${event.cached_input_tokens ?? 0} cached / ${event.cache_write_tokens ?? 0} cache writes / ${event.seconds ?? "?"}s`, event.cost_basis ? (event.estimated_usd == null ? "Cost unknown: configure token prices" : `Estimated $${event.estimated_usd.toFixed(6)} before account allowances`) : ""];
     if (kind === "oracle_nim_request") return ["Oracle planning", `Request sent to ${event.model} · cycle ${event.cycle}`, ""];
     if (kind === "oracle_nim_recovery") return ["Oracle reviewing failure", `Worker stopped: ${(event.reason || "unknown").replaceAll("_", " ")} · correction ${event.attempt}`, ""];
+    if (kind === "oracle_no_answer_timeout") return ["Oracle produced no answer", `Stopped this request after ${event.seconds || "?"}s without answer content`, "No action was accepted; usage for the interrupted request is unknown."];
+    if (kind === "oracle_output_retry_adjusted") return ["Oracle reply recovery", `${(event.reason || "retry").replaceAll("_", " ")} · ${event.reasoning_effort || "configured"} effort · ${event.max_tokens} output tokens`, "No action was accepted from the previous request."];
     if (kind === "oracle_nim_probe") return ["Oracle probe", "One scoped, read-only command", event.command || ""];
     if (kind === "oracle_nim_resumed") return ["Oracle resumed", "Continuing this session's plan and cycle budget", ""];
     if (kind === "oracle_nim_probe_rejected") return ["Oracle probe needs correction", event.reason || "Probe check failed", `Correction ${event.attempt}`];

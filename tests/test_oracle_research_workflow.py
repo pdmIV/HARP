@@ -81,6 +81,41 @@ class OracleResearchWorkflowTests(unittest.TestCase):
         state["candidate_assessments"], _ = research.candidate_assessments({"check": {"candidate_assessments": decisions}}, state)
         self.assertEqual(research.candidate_review(state)["coverage"], "no_suitable_returned_candidate")
 
+    def test_candidate_cvss_breaks_ties_only_after_applicability(self):
+        state = catalogue()
+        card = research.candidate_review(state)
+        self.assertEqual([row["source_id"] for row in card["candidates"]], ["a", "b", "c"])
+        self.assertEqual(card["candidates"][0]["cvss_score"], 9.8)
+        rejected, errors = research.candidate_assessments({"check": {"candidate_assessments": [
+            assessment("a", "CVE-2099-12345", mechanism_match="contradicted")]}}, state)
+        self.assertFalse(errors)
+        state["candidate_assessments"] = rejected
+        self.assertEqual(research.candidate_review(state)["candidates"][-1]["source_id"], "a")
+        state["tasks"][0]["reads"] = [{"source_id": "b", "excerpt": "CVE-2099-12345",
+                                          "cve_ids": ["CVE-2099-12345"]}]
+        identities = [row["cve_id"] for row in research.candidate_review(state)["candidates"]]
+        self.assertEqual(len(identities), len(set(identities)))
+
+    def test_denied_advisory_route_prompts_distinct_candidate_pivot(self):
+        session = {"config": {"oracle": {"web_search_enabled": True}},
+                   "observations": [{"command": "check auth route", "exit_code": 0,
+                                     "output": "HTTP 403: Auto login is disabled"}],
+                   "assessment_history": [{"before_observation": 0,
+                       "research_basis": {"advisory_assessment": {"cve_id": "CVE-2099-12345"}},
+                       "observed_outcome": {"status": "inconclusive"}}]}
+        pivot = research.candidate_pivot(session, catalogue())
+        self.assertEqual(pivot["cve_id"], "CVE-2099-12345")
+        self.assertEqual(pivot["status"], "tested_prerequisite_denied")
+        self.assertEqual(pivot["searches_remaining"], 3)
+        self.assertIn("whole CVE is not disproven", pivot["scope"])
+        checkpoint = research.decision_checkpoint(session, catalogue())
+        self.assertEqual(checkpoint["phase"], "alternate_candidate")
+        self.assertEqual(checkpoint["preference"], "alternate_cve_research")
+        research.record_checkpoint_choice(session, checkpoint, {"research": {"product": "ExampleProduct"}})
+        self.assertEqual(session["research_checkpoint_history"][-1]["choice"], "research")
+        session["observations"][0]["output"] = "curl: connection timed out"
+        self.assertIsNone(research.candidate_pivot(session, catalogue()))
+
     def test_invented_source_links_do_not_enter_the_ledger(self):
         for item in (assessment("invented"), assessment(identity="CVE-2099-99999"), assessment(version_match="patched")):
             accepted, errors = research.candidate_assessments({"check": {"candidate_assessments": [item]}}, catalogue())

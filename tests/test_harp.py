@@ -17,6 +17,7 @@ import harp_secret
 import harp_web
 import harp_artifacts
 import harp_nim
+import harp_zai
 
 
 class DummyTerminal:
@@ -782,6 +783,73 @@ class HarpTests(unittest.TestCase):
     def test_http_probe_extracts_status_and_body(self):
         self.assertEqual(harp.parse_http_response("HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nWelcome"),
                          {"status": 200, "body_excerpt": "Welcome"})
+        parsed = harp.parse_http_response("HTTP/1.1 200 Connection established\r\n\r\n"
+                                          "HTTP/2 301\r\nServer: nginx\r\n"
+                                          "Location: https://portal.example.test/\r\n\r\n"
+                                          "<title>Moved</title>")
+        self.assertEqual(parsed["status"], 301)
+        self.assertEqual(parsed["location"], "https://portal.example.test/")
+        self.assertEqual(parsed["server"], "nginx")
+        self.assertEqual(parsed["title"], "Moved")
+
+    def test_https_recon_follows_named_vhost_on_same_target(self):
+        class WebTerminal:
+            def __init__(self): self.commands = []
+            def run(self, command, timeout, **kwargs):
+                self.commands.append(command)
+                output = ("HTTP/1.1 301 Moved Permanently\r\nServer: nginx\r\n"
+                          "Location: https://portal.example.test/\r\n\r\nRedirect"
+                          if len(self.commands) == 1 else
+                          "HTTP/2 200\r\nContent-Type: text/html\r\n\r\n<title>Portal</title>Ready")
+                return {"command": command, "exit_code": 0, "output": output, "seconds": .1}
+        terminal = WebTerminal()
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            findings = [{"port": 443, "protocol": "tcp", "service": "http"}]
+            probes = harp.deterministic_http_probes(terminal, "192.0.2.10", findings, path)
+            events = [json.loads(line) for line in (path / "events.jsonl").read_text().splitlines()]
+        self.assertEqual(len(terminal.commands), 2)
+        self.assertIn("--noproxy '*'", terminal.commands[1])
+        self.assertIn("--resolve portal.example.test:443:192.0.2.10", terminal.commands[1])
+        self.assertEqual(probes[0]["url"], "https://portal.example.test/")
+        self.assertEqual(probes[0]["status"], 200)
+        self.assertEqual(probes[0]["title"], "Portal")
+        self.assertEqual(probes[0]["responses"][0]["location"], "https://portal.example.test/")
+        self.assertEqual(len(events), 2)
+
+    def test_https_recon_does_not_follow_other_ip_or_port(self):
+        for location in ("https://198.51.100.7/", "https://portal.example.test:444/"):
+            class WebTerminal:
+                def __init__(self): self.commands = []
+                def run(self, command, timeout, **kwargs):
+                    self.commands.append(command)
+                    return {"command": command, "exit_code": 0,
+                            "output": f"HTTP/1.1 302 Found\r\nLocation: {location}\r\n\r\n",
+                            "seconds": .1}
+            terminal = WebTerminal()
+            with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+                probes = harp.deterministic_http_probes(terminal, "192.0.2.10",
+                    [{"port": 443, "protocol": "tcp", "service": "unknown"}], Path(temp))
+            self.assertEqual(len(terminal.commands), 1)
+            self.assertIn(probes[0]["redirect_issue"], ("different_address", "different_port"))
+
+    def test_http_recon_falls_back_to_tls_on_mislabeled_service(self):
+        class WebTerminal:
+            def __init__(self): self.commands = []
+            def run(self, command, timeout, **kwargs):
+                self.commands.append(command)
+                output = ("curl: (52) Empty reply from server" if len(self.commands) == 1 else
+                          "HTTP/1.1 200 OK\r\n\r\nSecure page")
+                return {"command": command, "exit_code": 52 if len(self.commands) == 1 else 0,
+                        "output": output, "seconds": .1}
+        terminal = WebTerminal()
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            probes = harp.deterministic_http_probes(terminal, "192.0.2.10",
+                [{"port": 8080, "protocol": "tcp", "service": "http"}], Path(temp))
+        self.assertEqual(len(terminal.commands), 2)
+        self.assertIn("https://192.0.2.10:8080/", terminal.commands[1])
+        self.assertEqual(probes[0]["status"], 200)
+        self.assertEqual(probes[0]["scheme"], "https")
 
     def test_windows_smb_recon_runs_dot_user_probes(self):
         findings = [{"port": 445, "protocol": "tcp", "service": "microsoft-ds",
@@ -1768,6 +1836,24 @@ class HarpTests(unittest.TestCase):
                 {"kind": "credential", "title": "x" * 161, "value": "demo-pass-123"}))
             self.assertEqual(len(harp_artifacts.list_artifacts(path)), 1)
 
+    def test_compound_credential_proposal_splits_only_evidenced_secrets(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            session = {"observations": [{"command": "cat service.env", "exit_code": 0,
+                "output": "SERVICE_USER=alice\nSERVICE_PASSWORD=observed-pass\nSERVICE_SECRET_KEY=observed-key\n"}]}
+            proposal = {"kind": "credential", "title": "Service settings",
+                        "value": "SERVICE_USER=alice / SERVICE_PASSWORD=observed-pass / SERVICE_SECRET_KEY=observed-key"}
+            first = harp_artifacts.capture_model_artifact(path, session, proposal)
+            items = harp_artifacts.list_artifacts(path)
+            self.assertEqual(first["value"], "observed-pass")
+            self.assertEqual({item["value"] for item in items}, {"observed-pass", "observed-key"})
+            self.assertTrue(all(item["evidence_backed"] for item in items))
+            path2 = Path(temp) / "other"
+            path2.mkdir()
+            altered = {**proposal, "value": proposal["value"].replace("observed-key", "invented-key")}
+            self.assertIsNone(harp_artifacts.capture_model_artifact(path2, session, altered))
+            self.assertEqual(harp_artifacts.list_artifacts(path2), [])
+
     def test_long_evidence_command_does_not_abort_artifact_capture(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             path = Path(temp)
@@ -1820,6 +1906,74 @@ class HarpTests(unittest.TestCase):
             self.assertIn("FORMAT RETRY", prompts[1])
             self.assertEqual(saved["last_delegate_stop"], "local_done")
             self.assertEqual(saved["local_steps"], 0)
+
+    def test_oracle_length_retry_reduces_max_effort_and_stops_after_second_truncation(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            self.make_session(path)
+            cfg = {"provider": "zai", "model": "glm-5.3", "max_tokens": 65536}
+            body = {"messages": [{"role": "system", "content": "Plan"},
+                                 {"role": "user", "content": "Evidence"}], "max_tokens": 65536}
+            requests = []
+
+            def truncated(_endpoint, payload):
+                requests.append((payload.get("reasoning_effort"), payload["max_tokens"],
+                                 payload.get("no_answer_timeout_seconds")))
+                return {"choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                        "usage": {"prompt_tokens": 100, "completion_tokens": payload["max_tokens"]}}
+
+            decision = harp_nim.oracle_decision(path, cfg, "max", "proxy_max", truncated, body)
+            self.assertIsNone(decision)
+            self.assertEqual(requests, [(None, 65536, None), ("high", 65536, 150)])
+            events = [json.loads(line) for line in (path / "events.jsonl").read_text().splitlines()]
+            self.assertTrue(any(event["type"] == "oracle_output_retry_adjusted" for event in events))
+            self.assertEqual(events[-1]["reason"], "oracle_output_exhausted")
+            self.assertEqual([call["reasoning_effort"] for call in harp.load_session(path)["oracle_calls"]],
+                             ["max", "high"])
+
+    def test_oracle_increases_allowance_only_after_answer_content_truncates(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            self.make_session(path)
+            cfg = {"provider": "zai", "model": "glm-5.3", "max_tokens": 8192}
+            requests = []
+
+            def send(_endpoint, body):
+                requests.append(body["max_tokens"])
+                message = ({"content": '{"plan":"Long implementation' } if len(requests) == 1 else
+                           {"content": '{"plan":"Next check","objective":"Inspect the service","stop":false}'})
+                return {"choices": [{"message": message,
+                                     "finish_reason": "length" if len(requests) == 1 else "stop"}],
+                        "usage": {"prompt_tokens": 100, "completion_tokens": 20}}
+
+            result = harp_nim.oracle_decision(path, cfg, "high", "fixed", send,
+                {"messages": [{"role": "system", "content": "Plan"},
+                              {"role": "user", "content": "Evidence"}], "max_tokens": 8192})
+            self.assertEqual(requests, [8192, 16384])
+            self.assertEqual(result["plan"], "Next check")
+
+    def test_oracle_no_answer_timeout_retries_once_without_transport_replay(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            self.make_session(path)
+            cfg = {"provider": "zai", "model": "glm-5.3", "no_answer_timeout_seconds": 300}
+            requests = []
+
+            def send(_endpoint, body):
+                requests.append((body.get("reasoning_effort"),
+                                 body.get("no_answer_timeout_seconds"), body["max_tokens"]))
+                raise harp_zai.NoAnswerTimeout("Z.AI oracle_no_answer_timeout")
+
+            with patch.object(harp_nim.time, "sleep") as sleep:
+                result = harp_nim.oracle_decision(path, cfg, "max", "proxy_max", send,
+                    {"messages": [{"role": "system", "content": "Plan"},
+                                  {"role": "user", "content": "Evidence"}], "max_tokens": 65536})
+            self.assertIsNone(result)
+            self.assertEqual(requests, [(None, None, 65536), ("high", 150, 65536)])
+            sleep.assert_not_called()
+            events = [json.loads(line) for line in (path / "events.jsonl").read_text().splitlines()]
+            self.assertEqual(sum(event["type"] == "oracle_no_answer_timeout" for event in events), 2)
+            self.assertEqual(events[-1]["reason"], "oracle_no_answer_timeout")
 
     def test_artifact_value_deduplicates_across_titles_and_old_records(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
@@ -1921,6 +2075,47 @@ class HarpTests(unittest.TestCase):
             self.assertIsNone(updated["pending_root_command"])
             self.assertIsNone(updated["human_intervention_at"])
             self.assertEqual(updated["root_approvals"], 0)
+
+    def test_approved_root_command_resumes_hosted_oracle_once(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            runs = Path(temp) / "runs"
+            path = runs / "20261103-000000-abcdef"
+            path.mkdir(parents=True)
+            self.make_session(path)
+            session = harp.load_session(path)
+            session["config"]["oracle"] = {"provider": "zai", "model": "glm-5.3"}
+            session["pending_root_command"] = "id"
+            harp.save_session(path, session)
+            harp.append_event(path, {"type": "oracle_nim_stopped", "reason": "root_requested"})
+            web_state = object.__new__(harp_web.HARPWebState)
+            def submit(_name, operation, _session_id):
+                operation()
+                return "job"
+            def execute(_path, _command, **_kwargs):
+                current = harp.load_session(path)
+                current["pending_root_command"] = None
+                current["observations"].append({"origin": "approved_root", "command": "id",
+                                                "exit_code": 0, "output": "uid=0"})
+                harp.save_session(path, current)
+                harp.append_event(path, {"type": "approved_root_terminal"})
+            with patch.object(harp_web, "RUNS", runs), \
+                 patch.object(web_state, "submit", side_effect=submit), \
+                 patch.object(harp, "root_exec", side_effect=execute), \
+                 patch.object(harp_nim, "run") as oracle:
+                self.assertEqual(web_state.decide_approval(path.name, "local", True), "job")
+            oracle.assert_called_once_with(path)
+            events = [json.loads(line) for line in (path / "events.jsonl").read_text().splitlines()]
+            self.assertEqual(sum(event["type"] == "oracle_nim_resumed" for event in events), 1)
+            self.assertEqual(events[-1]["reason"], "approved_root_command")
+
+    def test_root_approval_wait_is_not_a_stalled_delegation(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            harp.append_event(path, {"type": "delegation_stopped", "reason": "missing_command",
+                                     "local_steps": 0, "new_evidence": 0})
+            harp.append_event(path, {"type": "delegation_stopped", "reason": "root_requested",
+                                     "local_steps": 0, "new_evidence": 0})
+            self.assertEqual(harp_nim.oracle_history(path)["stall_cycles"], 0)
 
 
 if __name__ == "__main__":

@@ -100,6 +100,14 @@ Use the candidate_review card to read the most promising source and retain rejec
 candidates with reasons. State unknowns explicitly. Older/high-scoring candidates
 do not win over applicability. A positive result with no suitable candidate leaves
 coverage incomplete; it does not prove the product has no relevant vulnerabilities.
+Within equally applicable candidates, prefer higher CVSS for goal-relevant impact.
+The CVE search API cannot sort by CVSS; HARP ranks returned candidates locally and
+only the returned page is covered. After a local check denies a selected candidate's
+configuration or access prerequisite, use candidate_pivot: mark that tested route
+blocked, compare different returned candidates, and, if budget remains, search a
+distinct newly observed execution mechanism or capability. Do not infer the entire
+CVE is impossible from one denied endpoint, and do not keep probing the same route
+without a source-backed alternative or changed target evidence.
 Candidate assessments stay unverified even after a source read. Carry the selected
 advisory into check.research_basis for the source-to-test handoff. Cached find/page
 requests may be repeated after a source becomes available; this never refetches it.
@@ -230,7 +238,13 @@ def _candidate_sources(state):
         for row in task.get("results", []):
             ids = [row["advisory"]["cve_id"]] if row.get("advisory", {}).get("cve_id") else row.get("cve_ids", [])
             for identity in ids:
-                known[(row["source_id"], identity.upper())] = {"task_id": task["id"], "source_id": row["source_id"], "cve_id": identity.upper()}
+                scores = row.get("advisory", {}).get("scores", [])
+                score = max((float(metric["score"]) for metric in scores
+                             if isinstance(metric, dict) and type(metric.get("score")) in (int, float)
+                             and 0 <= metric["score"] <= 10), default=None)
+                known[(row["source_id"], identity.upper())] = {
+                    "task_id": task["id"], "source_id": row["source_id"],
+                    "cve_id": identity.upper(), "cvss_score": score}
         for read in task.get("reads", []):
             if read.get("error") or not read.get("excerpt"):
                 continue
@@ -325,7 +339,15 @@ def candidate_review(state):
                 rows[-1]["next_verification"] = "Review the newly read source against the prior summary assessment; do not silently promote it."
     order = {"candidate_for_verification": 0, "verify_prerequisites": 1, "reassess_source": 2,
              "read_source": 3, "unassessed": 4, "deprioritize": 5}
-    rows.sort(key=lambda r: order[r["priority"]])
+    rows.sort(key=lambda r: (order[r["priority"]],
+                             -(r.get("cvss_score") if r.get("cvss_score") is not None else -1)))
+    distinct, seen_ids = [], set()
+    for row in rows:
+        if row["cve_id"] in seen_ids:
+            continue
+        seen_ids.add(row["cve_id"])
+        distinct.append(row)
+    rows = distinct
     coverage = ("unassessed" if not rows or any(r["priority"] == "unassessed" for r in rows) else
                 "no_suitable_returned_candidate" if all(r["priority"] == "deprioritize" for r in rows) else
                 "candidate_for_local_verification" if any(r["priority"] == "candidate_for_verification" for r in rows) else
@@ -337,6 +359,35 @@ def candidate_review(state):
             "coverage_limit": "Returned candidates/source mentions only, not exhaustive discovery or verified target access. Unknown is not patched. No automatic search follows assessment."}
 
 
+def candidate_pivot(session, state):
+    """Flag a tested advisory route whose observed prerequisite denied access."""
+    if not enabled(session):
+        return None
+    history = session.get("assessment_history", [])
+    observations = session.get("observations", [])
+    for position in range(len(history) - 1, -1, -1):
+        entry = history[position]
+        advisory = (entry.get("research_basis") or {}).get("advisory_assessment") or {}
+        cve_id = advisory.get("cve_id")
+        if not isinstance(cve_id, str) or not re.fullmatch(r"CVE-\d{4}-\d{4,}", cve_id, re.I):
+            continue
+        start = entry.get("before_observation", len(observations))
+        if type(start) is not int or not 0 <= start < len(observations):
+            continue
+        end = next((row.get("before_observation") for row in history[position + 1:]
+                    if type(row.get("before_observation")) is int and row["before_observation"] > start),
+                   len(observations))
+        output = "\n".join(str(row.get("output", ""))[:5000] for row in observations[start:end]).lower()
+        if not re.search(r"\b(?:disabled|not enabled|api key must be passed|no authentication credentials|access denied|forbidden)\b", output):
+            continue
+        return {"cve_id": cve_id.upper(), "observation": start + 1,
+                "status": "tested_prerequisite_denied",
+                "scope": "Only the tested route and effective access were checked; the whole CVE is not disproven.",
+                "searches_remaining": max(0, MAX_TASKS - len(state.get("tasks", []))),
+                "next": "Deprioritize this route. Compare other returned candidates and newly observed capabilities. If a distinct mechanism could change the plan and search budget remains, make one new focused CVE query; do not spend more turns on this route without changed evidence or a source-backed bypass. Rank comparable applicable candidates by CVSS impact."}
+    return None
+
+
 def decision_checkpoint(session, state=None):
     """One actionable research decision, derived from evidence rather than a CVE list."""
     if not enabled(session):
@@ -345,6 +396,14 @@ def decision_checkpoint(session, state=None):
     history = session.get("research_checkpoint_history", [])
     handled = {row.get("id") for row in history}
     tasks = state.get("tasks", [])
+    pivot = candidate_pivot(session, state)
+    if pivot:
+        identity = f"candidate_pivot:{pivot['cve_id']}:{pivot['observation']}"
+        if identity not in handled:
+            return {"id": identity, "phase": "alternate_candidate", "priority": "high",
+                    "preference": "alternate_cve_research" if pivot["searches_remaining"] else "local_alternative",
+                    "candidate_pivot": pivot, "searches_remaining": pivot["searches_remaining"],
+                    "decision": "The selected advisory's tested route denied a required configuration or access prerequisite. Do not keep probing that route without changed evidence or a source-backed bypass. Compare other returned candidates and newly observed capabilities; if a distinct public fact could change the next step and budget remains, issue one focused CVE search for that different mechanism. Otherwise choose one bounded local alternative and state why."}
     latest = next((row for row in tasks if row.get("id") == state.get("active_task_id")),
                   tasks[-1] if tasks else None)
     if latest and not latest.get("error"):
@@ -680,7 +739,8 @@ def context(run_dir, session, limit=CONTEXT_CHARS):
         result["research_profile"] = {key: profile[key] for key in ("system_date_utc", "current_year", "previous_years")}
         card = candidate_review(state)
         result["candidate_review"] = {**card, "candidates": [
-            {key: row[key] for key in ("source_id", "cve_id", "priority", "target_applicability")}
+            {**{key: row[key] for key in ("source_id", "cve_id", "priority", "target_applicability")},
+             "cvss_score": row.get("cvss_score")}
             for row in card["candidates"]], "context_omissions": True}
         if page:
             if len(json.dumps({**result, "requested_page": page})) <= limit:

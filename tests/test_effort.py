@@ -13,6 +13,14 @@ import test_harp as fixtures
 
 
 class AdaptiveEffortTests(unittest.TestCase):
+    def test_zai_transport_honors_per_attempt_effort_override(self):
+        cfg = {"provider": "zai", "model": "glm-5.3", "reasoning_effort": "max",
+               "max_tokens": 65536}
+        body = {"messages": [], "reasoning_effort": "high", "max_tokens": 16384}
+        payload = harp_zai.response_body(cfg, body)
+        self.assertEqual(payload["reasoning_effort"], "high")
+        self.assertEqual(payload["max_tokens"], 16384)
+
     def test_read_timeout_scales_with_effective_reasoning_effort(self):
         for effort, seconds in ((None, 240), ("none", 240), ("low", 240),
                                 ("medium", 360), ("high", 600), ("xhigh", 1200), ("max", 1200)):

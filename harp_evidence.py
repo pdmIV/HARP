@@ -201,17 +201,60 @@ def reference_issue(references, session):
         return "check.evidence must be a list of at most eight source references."
     for ref in references:
         if not isinstance(ref, dict):
-            return "Each evidence reference must identify an observation and exact quote, or a recon index."
+            return "Each evidence reference must identify a terminal observation, recon index, or HTTP probe index."
         if "recon" in ref:
             if type(ref["recon"]) is not int or not 1 <= ref["recon"] <= len(session.get("recon", [])):
                 return "Unknown reconnaissance evidence index."
+        elif "http_probe" in ref:
+            if type(ref["http_probe"]) is not int or not 1 <= ref["http_probe"] <= len(session.get("http_probes", [])):
+                return "Unknown HTTP probe evidence index."
         else:
             index, quote = ref.get("observation"), ref.get("quote")
-            if (type(index) is not int or not 1 <= index <= len(session.get("observations", [])) or
-                    not isinstance(quote, str) or not quote or len(quote) > 1500 or
-                    quote not in clean(session["observations"][index - 1].get("output", ""))):
-                return "Check evidence must quote an exact retained terminal observation."
+            if type(index) is not int or not 1 <= index <= len(session.get("observations", [])):
+                return "Unknown terminal observation evidence index."
+            if quote is not None and (not isinstance(quote, str) or not quote or len(quote) > 1500 or
+                                      quote not in clean(session["observations"][index - 1].get("output", ""))):
+                return "Check evidence quote does not match the retained terminal observation."
     return None
+
+
+def normalize_check_references(decision, session):
+    """Retain verifiable indexes without letting a malformed planning citation halt work.
+
+    Credential candidates have a separate, strict provenance check and are untouched.
+    """
+    check = decision.get("check")
+    if not isinstance(check, dict):
+        return []
+    references = check.get("evidence")
+    if not isinstance(references, list):
+        check["evidence"] = []
+        return ["Discarded a malformed evidence list"]
+    normalized, warnings = [], []
+    for ref in references[:8]:
+        if not isinstance(ref, dict):
+            warnings.append("Discarded a malformed evidence reference")
+            continue
+        source = next((name for name in ("recon", "http_probe", "observation") if name in ref), None)
+        count = len(session.get({"recon": "recon", "http_probe": "http_probes",
+                                 "observation": "observations"}.get(source, ""), []))
+        index = ref.get(source) if source else None
+        if type(index) is not int or not 1 <= index <= count:
+            warnings.append("Discarded an unknown evidence index")
+            continue
+        item = {source: index}
+        if source == "observation" and "quote" in ref:
+            quote = ref["quote"]
+            if isinstance(quote, str) and 0 < len(quote) <= 1500 and quote in clean(
+                    session["observations"][index - 1].get("output", "")):
+                item["quote"] = quote
+            else:
+                warnings.append("Removed an unverified terminal quote; retained its observation index")
+        normalized.append(item)
+    if len(references) > 8:
+        warnings.append("Discarded evidence references beyond the eight-source limit")
+    check["evidence"] = normalized
+    return warnings
 
 
 CHECK_TEXT_LIMIT = 4096
@@ -237,8 +280,6 @@ def check_issue(decision, session):
     issue = reference_issue(check.get("evidence"), session)
     if issue:
         return issue
-    if (session.get("observations") or session.get("recon")) and not check["evidence"]:
-        return "Cite at least one observation or recon item supporting this check."
     prior = [row for row in session.get("assessment_history", []) if
              row.get("executed") is not False and all(row.get(key) == check.get(key) for key in ("action", "fact", "resource", "principal"))]
     reading_source = isinstance(decision.get("research"), dict) and "source_id" in decision["research"]
