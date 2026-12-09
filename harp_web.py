@@ -872,16 +872,6 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                 harp.append_event(run_dir, {"type": "operator_stop_requested"})
                 self._json(200, {"message": "Proxy model will stop after its current step"})
                 return
-            elif action == "terminal":
-                if session["mode"] == "local-only":
-                    raise ValueError("Manual terminal is disabled in proxy-only mode")
-                command = str(body.get("command", "")).strip()
-                if not command:
-                    raise ValueError("Enter a command")
-                def terminal_job():
-                    harp.mark_human_intervention(run_dir)
-                    harp.direct_exec(run_dir, command, quiet=True)
-                job = state.submit("manual terminal", terminal_job, session_id)
             elif action == "success":
                 evidence = str(body.get("evidence", "")).strip()
                 if not evidence:

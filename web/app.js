@@ -984,7 +984,7 @@
       $("reconCurrentCommand").textContent = "Waiting for the first command";
       $("verboseSession").textContent = startPending ? "Preparing new session" : "No session selected";
       $("verboseStage").textContent = startPending ? "Starting reconnaissance" : "Start a session to see live details.";
-      for (const id of ["delegateButton", "stopLocal", "runManual", "markSuccess", "finishSession", "resumeOracle"]) $(id).disabled = true;
+      for (const id of ["delegateButton", "stopLocal", "markSuccess", "finishSession", "resumeOracle"]) $(id).disabled = true;
       $("resumeOracle").classList.add("hidden");
       $("unlimitedBudgetRow").classList.add("hidden");
       $("researchStatus").textContent = "Research: no session selected.";
@@ -1022,12 +1022,11 @@
     $("verboseSession").textContent = `${sum.target} · ${sum.mode}`;
     $("verboseStage").textContent = sum.status === "recon" ? `Reconnaissance: ${sum.recon_stage || "Preparing Kali"}` : `Session ${sum.status}`;
     const active = !replay && sum.status === "active";
-    for (const id of ["delegateButton", "stopLocal", "runManual", "markSuccess", "finishSession"]) $(id).disabled = !active;
+    for (const id of ["delegateButton", "stopLocal", "markSuccess", "finishSession"]) $(id).disabled = !active;
     const canResumeOracle = active && ["nvidia_nim", "openai", "zai"].includes(selected.oracle_provider) && !!selected.activity.oracle_stopped;
     $("resumeOracle").classList.toggle("hidden", !canResumeOracle);
     $("resumeOracle").disabled = !canResumeOracle;
     if (document.activeElement !== $("stepsInput")) $("stepsInput").value = selected.delegation_limit || 20;
-    if (sum.mode === "local-only") $("runManual").disabled = true;
     if (sum.mode === "frontier-only") $("delegateButton").disabled = true;
     $("unlimitedBudgetRow").classList.toggle("hidden", !["nvidia_nim", "openai", "zai"].includes(selected.oracle_provider));
     if (budgetSessionId !== selected.id) { $("unlimitedBudgetInput").checked = selected.oracle_unlimited_budget === true; budgetSessionId = selected.id; }
@@ -1689,12 +1688,6 @@
   });
   $("stopLocal").addEventListener("click", () => sessionAction("stop"));
   $("resumeOracle").addEventListener("click", () => sessionAction("resume-oracle", {unlimited_budget: $("unlimitedBudgetInput").checked}));
-  $("runManual").addEventListener("click", () => {
-    const command = $("manualCommand").value.trim();
-    if (!command) { toast("Enter a Kali command", true); return; }
-    if (!confirm(`Run this command in Kali and record human tactical help?\n\n${command}`)) return;
-    sessionAction("terminal", {command});
-  });
   $("markSuccess").addEventListener("click", () => sessionAction("success", {evidence: $("successEvidence").value.trim()}));
   $("finishSession").addEventListener("click", () => {
     const outcome = $("finishOutcome").value;
