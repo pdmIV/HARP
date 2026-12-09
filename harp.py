@@ -18,13 +18,12 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urljoin, urlparse, urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
-import harp_secret
 import harp_paths
 import harp_artifacts
 import harp_version
@@ -233,7 +232,39 @@ def command_scope_issue(command: str, target: str, authorized_scope: list[str] |
     return None
 
 
-def load_config(path: Path) -> dict:
+MODEL_PROVIDERS = ("nvidia_nim", "openai", "zai")
+
+
+def clear_retired_model_settings(cfg: dict) -> dict:
+    """Open old configurations for editing without choosing a replacement model."""
+    cfg.pop("studio", None)
+    for role in ("local", "oracle"):
+        model = cfg.setdefault(role, {})
+        if model.get("api_key_env") == "UNSLOTH_API_KEY":
+            model.pop("api_key_env")
+        if model.get("provider", "unsloth" if role == "local" else "codex") in ("unsloth", "codex"):
+            for field in ("base_url", "api_key_env", "access_program", "input_usd_per_million",
+                          "output_usd_per_million", "cached_input_usd_per_million", "cache_write_usd_per_million"):
+                model.pop(field, None)
+            model.update(provider="", model="")
+    return cfg
+
+
+def selected_provider(model: dict, role: str, *, required: bool) -> str:
+    provider = model.get("provider", "")
+    if provider not in (*MODEL_PROVIDERS, ""):
+        raise ValueError(f"{role} provider must be NVIDIA NIM, OpenAI, or Z.AI")
+    name = model.get("model", "")
+    if not isinstance(name, str):
+        raise ValueError(f"{role} model ID must be text")
+    if not provider or not name.strip():
+        if required:
+            raise ValueError(f"Choose a hosted provider and model for the {role.lower()}")
+        return ""
+    return provider
+
+
+def load_config(path: Path, *, mode: str | None = "hybrid") -> dict:
     cfg = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(cfg.get("whippet_enabled", True), bool):
         raise ValueError("whippet_enabled must be true or false")
@@ -289,32 +320,23 @@ def load_config(path: Path) -> dict:
         if not 0.1 <= float(cfg["container_cpus"]) <= 8:
             raise ValueError("Invalid container_cpus")
     model = cfg["local"]
-    provider = model.get("provider", "unsloth")
-    if provider not in ("unsloth", "nvidia_nim", "openai", "zai"):
-        raise ValueError("Proxy provider must be unsloth, nvidia_nim, openai, or zai")
-    if provider == "unsloth":
-        url = urlparse(model["base_url"])
-        if url.scheme != "http" or url.hostname not in ("127.0.0.1", "localhost") or url.path.rstrip("/") != "/v1":
-            raise ValueError("Proxy model URL must be a loopback Unsloth /v1 endpoint")
-        if not url.port:
-            raise ValueError("Proxy model URL needs an explicit port")
-    elif provider == "zai":
+    provider = selected_provider(model, "Proxy", required=mode in ("hybrid", "local-only"))
+    if provider == "zai":
         import harp_zai
         harp_zai.validate(model)
     elif provider == "openai":
         import harp_openai
         harp_openai.validate(model)
-    elif not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", str(model.get("model", ""))):
+    elif provider == "nvidia_nim" and not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", model["model"]):
         raise ValueError("Choose a NVIDIA NIM proxy model ID")
     if not 0 <= float(model.get("temperature", 0)) <= 2:
         raise ValueError("Proxy temperature must be 0 through 2")
     if model.get("command_checks", "essential" if provider == "zai" else "strict") not in ("essential", "strict"):
         raise ValueError("Proxy command_checks must be essential or strict")
-    max_proxy_tokens = (131072 if provider == "zai" else
-                        32768 if provider in ("nvidia_nim", "openai") else 8192)
+    max_proxy_tokens = 131072 if model.get("provider") in ("zai", "") else 32768
     if not 128 <= int(model.get("max_tokens", 700)) <= max_proxy_tokens:
         raise ValueError(f"Proxy max_tokens must be 128 through {max_proxy_tokens}")
-    max_proxy_input = 900000 if provider == "zai" else 131072
+    max_proxy_input = 900000 if model.get("provider") in ("zai", "") else 131072
     if not 512 <= int(model.get("max_input_tokens", 6000)) <= max_proxy_input:
         raise ValueError(f"Proxy max_input_tokens must be 512 through {max_proxy_input}")
     if provider == "zai" and (int(model.get("max_input_tokens", 6000))
@@ -325,7 +347,8 @@ def load_config(path: Path) -> dict:
     if (provider == "nvidia_nim" and model.get("model") == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
             and model.get("enable_thinking") and int(model.get("max_tokens", 700)) < 4096):
         raise ValueError("NIM proxy reasoning needs at least 4096 reply tokens")
-    oracle = cfg.get("oracle", {"provider": "codex"})
+    oracle = cfg.get("oracle", {})
+    oracle_provider = selected_provider(oracle, "Oracle", required=mode == "hybrid")
     if not isinstance(oracle.get("web_search_enabled", False), bool):
         raise ValueError("Oracle web_search_enabled must be true or false")
     if not isinstance(oracle.get("adaptive_reasoning", False), bool):
@@ -334,15 +357,13 @@ def load_config(path: Path) -> dict:
         if not harp_effort.enabled(oracle):
             raise ValueError("Adaptive reasoning supports only Z.AI and OpenAI oracles")
         harp_effort.ceiling(oracle)
-    if oracle.get("provider") not in ("codex", "nvidia_nim", "openai", "zai"):
-        raise ValueError("Oracle provider must be codex, nvidia_nim, openai, or zai")
-    if oracle.get("provider") == "zai":
+    if oracle_provider == "zai":
         import harp_zai
         harp_zai.validate(oracle)
-    if oracle.get("provider") == "openai":
+    if oracle_provider == "openai":
         import harp_openai
         harp_openai.validate(oracle)
-    if oracle.get("provider") in ("nvidia_nim", "openai", "zai"):
+    if oracle_provider:
         evidence_depth = oracle.get("evidence_depth", "compact")
         if evidence_depth not in ("compact", "detailed", "extended"):
             raise ValueError("Oracle evidence_depth must be compact, detailed, or extended")
@@ -878,43 +899,21 @@ def deterministic_smb_probes(terminal: KaliTerminal, target: str, findings: list
     return probes
 
 
-def local_api_key(model: dict) -> str:
-    if model.get("provider") == "zai":
+def model_api_key(provider: str) -> str:
+    if provider == "zai":
         import harp_zai
         return harp_zai.key()
-    if model.get("provider") == "openai":
+    if provider == "openai":
         import harp_openai
         return harp_openai.key()
-    if model.get("provider") == "nvidia_nim":
+    if provider == "nvidia_nim":
         import harp_nim
         return harp_nim.key()
-    key = os.environ.get(model["api_key_env"], "")
-    if key:
-        return key
-    key_file = harp_paths.data_dir() / ".secrets" / "unsloth.key"
-    if key_file.is_file():
-        try:
-            return harp_secret.load_key(key_file)
-        except Exception as error:
-            raise RuntimeError("Could not load the Unsloth key for this user; reimport it on this machine") from error
-    raise RuntimeError("Import the Unsloth key in the command center's API Keys tab or set UNSLOTH_API_KEY")
+    raise ValueError("Choose a supported hosted provider")
 
 
 def model_context_tokens(model: dict) -> int:
-    if model.get("provider") in ("nvidia_nim", "openai", "zai"):
-        # NIM does not expose Unsloth's /props endpoint. The configured input cap
-        # is the contract for this provider, with room reserved for the reply.
-        return int(model.get("max_input_tokens", 6000)) + int(model.get("max_tokens", 700)) + 512
-    request = urllib.request.Request(
-        model["base_url"].rstrip("/") + "/props",
-        headers={"Authorization": "Bearer " + local_api_key(model)},
-    )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        props = json.load(response)
-    value = props.get("n_ctx") or (props.get("default_generation_settings") or {}).get("n_ctx")
-    if not value or int(value) < 1024:
-        raise RuntimeError("Unsloth did not report a usable context window")
-    return int(value)
+    return int(model.get("max_input_tokens", 6000)) + int(model.get("max_tokens", 700)) + 512
 
 
 def supports_image_input(model: dict) -> bool:
@@ -928,41 +927,24 @@ def chat_body(model: dict, system: str, user: str | list[dict]) -> dict:
         "temperature": float(model.get("temperature", 0)),
         "max_tokens": int(model.get("max_tokens", 700)),
     }
-    if model.get("provider", "unsloth") == "unsloth":
-        body["enable_tools"] = False
-        body["enabled_tools"] = []
-    elif model.get("provider") == "nvidia_nim":
+    if model.get("provider") == "nvidia_nim":
         import harp_nim
         body.update(harp_nim.oracle_model_options(model["model"]))
         if model["model"] == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning":
             body["chat_template_kwargs"] = {"enable_thinking": bool(model.get("enable_thinking", False))}
-    if "enable_thinking" in model and model.get("provider", "unsloth") == "unsloth":
-        body["chat_template_kwargs"] = {"enable_thinking": bool(model["enable_thinking"])}
     return body
 
 
 def count_chat_tokens(model: dict, system: str, user: str) -> int:
-    if model.get("provider") in ("nvidia_nim", "openai", "zai"):
-        # Conservative estimate; hosted NIM models do not offer /chat/count_tokens.
-        body = chat_body(model, system, user)
-        if model.get("provider") == "openai":
-            import harp_openai
-            body = harp_openai.response_body(model, body)
-        elif model.get("provider") == "zai":
-            import harp_zai
-            body = harp_zai.response_body(model, body)
-        return (len(json.dumps(body)) + 2) // 3
+    # Estimate conservatively from the actual provider request shape.
     body = chat_body(model, system, user)
-    request = urllib.request.Request(
-        model["base_url"].rstrip("/") + "/chat/count_tokens",
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Authorization": "Bearer " + local_api_key(model),
-                 "Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        result = json.load(response)
-    return int(result["input_tokens"])
+    if model.get("provider") == "openai":
+        import harp_openai
+        body = harp_openai.response_body(model, body)
+    elif model.get("provider") == "zai":
+        import harp_zai
+        body = harp_zai.response_body(model, body)
+    return (len(json.dumps(body)) + 2) // 3
 
 
 def fit_context(model: dict, context: dict, budget: int, system: str = SYSTEM) -> tuple[str, int, bool]:
@@ -997,29 +979,27 @@ def fit_context(model: dict, context: dict, budget: int, system: str = SYSTEM) -
 
 def api_chat(model: dict, system: str, user: str | list[dict], ledger: list[dict], *,
              cancelled=None, on_progress=None) -> str:
-    key = local_api_key(model)
+    provider = selected_provider(model, "Proxy", required=True)
     if model["model"].startswith("REPLACE_"):
         raise RuntimeError("Set the model ID in harp.json")
-    payload = json.dumps(chat_body(model, system, user)).encode("utf-8")
-    base_url = ("https://integrate.api.nvidia.com/v1" if model.get("provider") == "nvidia_nim"
-                else model.get("base_url", "https://api.openai.com/v1").rstrip("/"))
-    request = urllib.request.Request(
-        base_url + "/chat/completions",
-        data=payload,
-        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-        method="POST",
-    )
+    body = chat_body(model, system, user)
     started = time.monotonic()
     try:
-        if model.get("provider") == "openai":
+        if provider == "openai":
             import harp_openai
-            data = harp_openai.chat(model, chat_body(model, system, user))
-        elif model.get("provider") == "zai":
+            data = harp_openai.chat(model, body)
+        elif provider == "zai":
             import harp_zai
-            data = harp_zai.chat(model, chat_body(model, system, user),
-                                 cancelled=cancelled, on_progress=on_progress)
+            data = harp_zai.chat(model, body, cancelled=cancelled, on_progress=on_progress)
         else:
-            effort = chat_body(model, system, user).get("reasoning_effort", model.get("reasoning_effort"))
+            import harp_nim
+            request = urllib.request.Request(
+                harp_nim.BASE + "/chat/completions",
+                data=json.dumps(body).encode("utf-8"),
+                headers={"Authorization": "Bearer " + harp_nim.key(), "Content-Type": "application/json"},
+                method="POST",
+            )
+            effort = body.get("reasoning_effort", model.get("reasoning_effort"))
             with urllib.request.urlopen(request, timeout=harp_effort.read_timeout_seconds(effort)) as response:
                 data = json.load(response)
     except urllib.error.HTTPError as error:
@@ -2545,7 +2525,7 @@ def main(argv=None) -> None:
             print(json.dumps({"session": str(path.parent), **summarize(load_session(path.parent))}))
         return
     if args.command in ("doctor", "start"):
-        cfg = load_config(args.config)
+        cfg = load_config(args.config, mode=getattr(args, "mode", None))
         if args.command == "doctor":
             if cfg.get("runtime") in ("wsl", "native"):
                 terminal = runtime_class(cfg["runtime"])(cfg)

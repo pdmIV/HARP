@@ -255,6 +255,12 @@ assert.match(fs.readFileSync("web/app.css", "utf8"), /\.live-indicator i\{animat
 console.log("Status indicator checks passed: stable dot and static styling across refreshes.");
 
 // Adaptive reasoning is opt-in and provider-scoped when saved.
+for (const id of ["oracleProvider", "proxyProvider"]) {
+  const select = html.match(new RegExp('<select id="' + id + '">([\\s\\S]*?)</select>'));
+  assert.deepEqual([...select[1].matchAll(/<option value="([^"]*)"/g)].map(option => option[1]),
+    ["", "nvidia_nim", "openai", "zai"]);
+}
+assert(!("studio" in context.ui.configPayload()));
 nodes.get("oracleProvider").value = "zai";
 nodes.get("oracleAdaptive").checked = true;
 context.ui.renderSelections();
@@ -264,7 +270,7 @@ nodes.get("oracleAdaptive").checked = false;
 context.ui.renderSelections();
 assert.equal(nodes.get("oracleReasoning").disabled, false);
 assert.equal(context.ui.configPayload().oracle.adaptive_reasoning, false);
-nodes.get("oracleProvider").value = "codex";
+nodes.get("oracleProvider").value = "nvidia_nim";
 nodes.get("oracleAdaptive").checked = true;
 assert.equal(context.ui.configPayload().oracle.adaptive_reasoning, false);
 console.log("Adaptive effort UI checks passed: toggle, fixed controls, and provider-scoped persistence.");
@@ -272,7 +278,7 @@ assert(html.indexOf('id="oracleSearch"') > html.indexOf('id="oracleAdaptive"'));
 assert(html.indexOf('id="oracleSearch"') < html.indexOf('id="oracleReasoning"'));
 assert(!/id="oracleSearch"[^>]*\bchecked/.test(html), "Search defaults off");
 nodes.get("oracleSearch").checked = true;
-for (const provider of ["codex", "zai", "openai", "nvidia_nim"]) {
+for (const provider of ["zai", "openai", "nvidia_nim"]) {
   nodes.get("oracleProvider").value = provider;
   assert.equal(context.ui.configPayload().oracle.web_search_enabled, true);
 }

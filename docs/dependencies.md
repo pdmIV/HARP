@@ -116,6 +116,6 @@ Docker checking starts a temporary container with networking disabled. For direc
 use inside Kali, run `bash scripts/install-dependencies.sh` as the configured
 session user. It uses sudo only for apt. Add `--check` for offline verification.
 
-The scripts do not provision WSL, Docker Desktop, a VPN, API keys, or Unsloth.
+The scripts do not provision WSL, Docker Desktop, a VPN, or API keys.
 Restart HARP after installation and select the same runtime/distribution/user.
 An existing WSL pipx installation is not available inside Docker.

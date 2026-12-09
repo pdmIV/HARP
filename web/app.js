@@ -14,8 +14,6 @@
   let selected = null;
   let sessions = [];
   let cursor = 0;
-  let modelCursor = 0;
-  let lastModel = null;
   let budgetSessionId = "";
   let currentFilter = "all";
   let artifactSignature = "";
@@ -285,7 +283,7 @@
     if (["1", "2", "4", "8", "16", "32"].includes(value.replay_speed)) $("replaySpeed").value = value.replay_speed;
     if (typeof value.replay_skip_idle === "boolean") $("replaySkipIdle").checked = value.replay_skip_idle;
     if (typeof value.fresh_recon === "boolean") $("freshRecon").checked = value.fresh_recon;
-    if (["openai", "zai", "nvidia_nim", "unsloth"].includes(value.api_key_provider)) $("apiKeyProvider").value = value.api_key_provider;
+    if (["openai", "zai", "nvidia_nim"].includes(value.api_key_provider)) $("apiKeyProvider").value = value.api_key_provider;
     syncAnimations();
     rememberInterfaceSettings();
   }
@@ -337,7 +335,7 @@
       const result = await post("/api/settings/preview", {snapshot});
       const info = result.preview;
       $("snapshotDetails").textContent = JSON.stringify({config: snapshot.config, ui: info.ui}, null, 2);
-      $("snapshotPreview").textContent = `Created: ${info.created_at}\nTarget: ${info.target || "Not selected"}\nRuntime: ${info.runtime}\nOracle: ${info.oracle.provider || "codex"} / ${info.oracle.model || "Current Codex session"}\nProxy: ${info.proxy.provider || "unsloth"} / ${info.proxy.model || "Not selected"}\nAdaptive reasoning: ${info.oracle.adaptive_reasoning === true ? "on" : "off"}\nWeb search: ${info.oracle.web_search_enabled === true ? "on" : "off"}\nTheme: ${info.ui.theme}\nExperiment mode: ${info.ui.mode}\nIncluded API keys: ${info.included_key_providers.join(", ") || "none"}`;
+      $("snapshotPreview").textContent = `Created: ${info.created_at}\nTarget: ${info.target || "Not selected"}\nRuntime: ${info.runtime}\nOracle: ${info.oracle.provider || "Not selected"} / ${info.oracle.model || "Not selected"}\nProxy: ${info.proxy.provider || "Not selected"} / ${info.proxy.model || "Not selected"}\nAdaptive reasoning: ${info.oracle.adaptive_reasoning === true ? "on" : "off"}\nWeb search: ${info.oracle.web_search_enabled === true ? "on" : "off"}\nTheme: ${info.ui.theme}\nExperiment mode: ${info.ui.mode}\nIncluded API keys: ${info.included_key_providers.join(", ") || "none"}`;
       $("snapshotRestoreKeysLabel").classList.toggle("hidden", !info.included_key_providers.length);
       $("snapshotRestorePanel").classList.remove("hidden");
       $("snapshotStatus").textContent = "Backup validated. Review the settings, then apply when ready.";
@@ -356,7 +354,7 @@
       configLoaded = false;
       fillConfig(result.config);
       renderSelections();
-      if (lastModel) renderModel({...lastModel, logs: []});
+      renderProviderFields();
       snapshotRecoveryId = result.recovery_id;
       $("snapshotRecovery").classList.remove("hidden");
       clearSnapshotPreview();
@@ -553,12 +551,12 @@
 
   function renderSelections() {
     $("oracleReasoning").disabled = $("oracleAdaptive").checked && ["zai", "openai"].includes($("oracleProvider").value);
-    const providers = {openai: "OpenAI", zai: "Z.AI", nvidia_nim: "NVIDIA NIM", unsloth: "Unsloth", codex: "Codex via MCP"};
+    const providers = {openai: "OpenAI", zai: "Z.AI", nvidia_nim: "NVIDIA NIM"};
     for (const [role, label, modelId] of [["oracle", "Oracle", "oracleModel"], ["proxy", "Proxy", "proxyNimModel"]]) {
       const provider = $(role + "Provider").value;
       const access = provider === "openai" ? ` / ${$(role + "Access").value === "daybreak_blue" ? "Daybreak Blue" : "Standard"}` : "";
       $(role === "oracle" ? "sidebarOracleProvider" : "sidebarProxyProvider").textContent = `${label} / ${providers[provider] || "Not selected"}${access}`;
-      const model = provider === "codex" ? "Current Codex session" : provider === "unsloth" ? $("studioModel").value.trim() : $(modelId).value;
+      const model = $(modelId).value;
       const node = $(role === "oracle" ? "sidebarOracleModel" : "sidebarProxyModel");
       node.textContent = model || "No model selected";
       node.title = model || "No model selected";
@@ -591,14 +589,11 @@
     }
   }
 
-  function renderModel(model) {
-    lastModel = model;
-    const running = !!model.listening;
+  function renderProviderFields() {
     $("temperature").disabled = $("proxyProvider").value === "openai";
-    $("enableThinking").disabled = ["openai", "zai"].includes($("proxyProvider").value);
+    $("enableThinking").disabled = $("proxyProvider").value !== "nvidia_nim";
     $("maxInput").max = $("proxyProvider").value === "zai" ? "900000" : "131072";
     $("maxOutput").max = $("proxyProvider").value === "zai" ? "131072" : "32768";
-    const nimProxy = $("proxyProvider").value !== "unsloth";
     document.querySelectorAll(".openai-proxy").forEach(x => x.classList.toggle("hidden", $("proxyProvider").value !== "openai"));
     document.querySelectorAll(".openai-oracle").forEach(x => x.classList.toggle("hidden", $("oracleProvider").value !== "openai"));
     for (const role of ["proxy", "oracle"]) {
@@ -607,38 +602,17 @@
       document.querySelectorAll(".pricing-" + role).forEach(x => x.classList.toggle("hidden", !["openai", "zai"].includes(provider)));
     }
     document.querySelectorAll(".adaptive-oracle").forEach(x => x.classList.toggle("hidden", !["zai", "openai"].includes($("oracleProvider").value)));
-    $("oracleReasoning").disabled = $("oracleAdaptive").checked && ["zai", "openai"].includes($("oracleProvider").value);
-    $("unslothSettings").classList.toggle("hidden", nimProxy);
-    $("unslothLog").classList.toggle("hidden", nimProxy);
-    $("proxyNimModel").disabled = !nimProxy;
-    $("modelHealth").className = "status-pill" + (running ? "" : " muted");
-    $("modelHealth").textContent = running ? "Listening" : "Offline";
-    $("connectionDot").classList.add("online");
-    $("connectionTitle").textContent = "Command center online";
-    $("connectionDetail").textContent = "Selections for new sessions";
+    $("proxyNimModel").disabled = !$("proxyProvider").value;
+    $("oracleModel").disabled = !$("oracleProvider").value;
+    $("findProxyModels").disabled = !$("proxyProvider").value;
+    $("findNimModels").disabled = !$("oracleProvider").value;
     renderSelections();
-    const logs = model.logs || [];
-    if (logs.length) {
-      const node = $("modelLog");
-      if (modelCursor === 0) node.textContent = "";
-      for (const item of logs) {
-        node.textContent += item.line;
-        modelCursor = Math.max(modelCursor, item.id);
-      }
-      if (node.textContent.length > 50000) node.textContent = node.textContent.slice(-40000);
-      node.scrollTop = node.scrollHeight;
-    }
   }
 
   function fillConfig(cfg) {
     if (configLoaded) return;
-    const studio = cfg.studio || {};
     const local = cfg.local || {};
-    const port = new URL(local.base_url || "http://127.0.0.1:8888/v1").port || "8888";
     const values = {
-      studioModel: studio.model || (local.provider && local.provider !== "unsloth" ? "" : local.model) || "", studioPort: studio.port || port,
-      studioContext: studio.context || "32768", cacheK: studio.cache_k || "bf16",
-      cacheV: studio.cache_v || "bf16", studioParallel: studio.parallel || "1",
       maxInput: local.max_input_tokens || "24000", maxOutput: local.max_tokens || "1024",
       temperature: local.temperature ?? "0.7", proxyTopP: local.top_p ?? "0.95",
       commandChecks: local.command_checks || (local.provider === "zai" ? "essential" : "strict"), targetInput: cfg.target || "",
@@ -658,12 +632,12 @@
     if (preferences) applyInterfaceSettings(preferences);
     renderRuntimeFields();
     $("enableThinking").checked = !!local.enable_thinking;
-    $("proxyProvider").value = local.provider || "unsloth";
-    setModelOptions("proxyNimModel", [], local.provider !== "unsloth" ? local.model || "" : "");
+    $("proxyProvider").value = local.provider || "";
+    setModelOptions("proxyNimModel", [], local.model || "");
     $("proxyOpenaiUrl").value = local.provider === "openai" ? local.base_url || "https://api.openai.com/v1" : "https://api.openai.com/v1";
     $("proxyAccess").value = local.access_program || "daybreak_blue";
     const oracle = cfg.oracle || {};
-    $("oracleProvider").value = oracle.provider || "codex";
+    $("oracleProvider").value = oracle.provider || "";
     $("oracleReasoning").value = oracle.reasoning_effort || "low";
     $("oracleAdaptive").checked = oracle.adaptive_reasoning === true;
     $("oracleSearch").checked = oracle.web_search_enabled === true;
@@ -704,9 +678,6 @@
 
   function configPayload() {
     return {
-      studio: {model: $("studioModel").value.trim(), port: Number($("studioPort").value),
-               context: Number($("studioContext").value), cache_k: $("cacheK").value,
-               cache_v: $("cacheV").value, parallel: Number($("studioParallel").value)},
       local: {provider: $("proxyProvider").value, model: $("proxyNimModel").value.trim(),
               base_url: $("proxyOpenaiUrl").value.trim(), access_program: $("proxyAccess").value,
               ...(["openai", "zai"].includes($("proxyProvider").value) ? cacheConfig("proxy") : {}),
@@ -1248,7 +1219,7 @@
     const controller = new AbortController();
     pollController = controller;
     try {
-      const query = new URLSearchParams({session: selectedId, cursor: String(cursor), model_cursor: String(modelCursor)});
+      const query = new URLSearchParams({session: selectedId, cursor: String(cursor)});
       const data = await api(`/api/state?${query}`, {signal: controller.signal});
       if (replay || pollController !== controller || controller.signal.aborted) return;
       sessions = data.sessions || [];
@@ -1272,12 +1243,15 @@
       }
       if (!selectedId && !sessions.length) renderSummary();
       fillConfig(data.config);
-      for (const [prefix, provider] of [["zai", "zai"], ["openai", "openai"], ["nim", "nvidia_nim"], ["unsloth", "unsloth"]]) {
+      for (const [prefix, provider] of [["zai", "zai"], ["openai", "openai"], ["nim", "nvidia_nim"]]) {
         const status = data.keys?.[provider];
         $(prefix + "KeyStatus").textContent = status?.environment ? "Environment key active" : status?.saved ? "API key saved" : "No key imported";
         $(prefix + "KeyStatus").className = "key-status " + (status?.environment ? "environment" : status?.saved ? "saved" : "missing");
       }
-      renderModel(data.model);
+      $("connectionDot").classList.add("online");
+      $("connectionTitle").textContent = "Command center online";
+      $("connectionDetail").textContent = "Selections for new sessions";
+      renderProviderFields();
       if (data.selected && data.selected.id === selectedId) {
         selected = data.selected;
         cursor = selected.event_cursor;
@@ -1568,13 +1542,29 @@
     celebrateWithConfetti();
   });
   $("artifactFilter").addEventListener("change", () => renderArtifacts(true));
-  $("saveModel").addEventListener("click", async () => { try { await saveConfig(); } catch (error) { toast(error.message, true); } });
   $("saveOracle").addEventListener("click", async () => { try { await saveConfig(); } catch (error) { toast(error.message, true); } });
   $("saveProxy").addEventListener("click", async () => { try { await saveConfig(); } catch (error) { toast(error.message, true); } });
   $("findProxyModels").addEventListener("click", () => loadModels("proxy"));
-  $("proxyProvider").addEventListener("change", () => { if ($("proxyProvider").value === "zai") { $("maxOutput").value = Math.max(8192, Number($("maxOutput").value)); $("temperature").value = 1; $("proxyTopP").value = 0.95; $("commandChecks").value = "essential"; } else $("commandChecks").value = "strict"; setModelOptions("proxyNimModel", [], ""); renderModel({...lastModel, logs: []}); if ($("proxyProvider").value !== "unsloth") loadModels("proxy"); });
-  $("oracleProvider").addEventListener("change", () => { if ($("oracleProvider").value === "zai" && Number($("oracleReply").value) < 16384) $("oracleReply").value = 16384; setModelOptions("oracleModel", [], ""); renderModel({...lastModel, logs: []}); if ($("oracleProvider").value !== "codex") loadModels("oracle"); });
-  for (const id of ["oracleModel", "proxyNimModel", "oracleAccess", "proxyAccess", "studioModel"]) {
+  $("proxyProvider").addEventListener("change", () => {
+    if ($("proxyProvider").value === "zai") {
+      $("maxOutput").value = Math.max(8192, Number($("maxOutput").value));
+      $("temperature").value = 1;
+      $("proxyTopP").value = 0.95;
+      $("commandChecks").value = "essential";
+    } else {
+      $("commandChecks").value = "strict";
+    }
+    setModelOptions("proxyNimModel", [], "");
+    renderProviderFields();
+    loadModels("proxy");
+  });
+  $("oracleProvider").addEventListener("change", () => {
+    if ($("oracleProvider").value === "zai" && Number($("oracleReply").value) < 16384) $("oracleReply").value = 16384;
+    setModelOptions("oracleModel", [], "");
+    renderProviderFields();
+    loadModels("oracle");
+  });
+  for (const id of ["oracleModel", "proxyNimModel", "oracleAccess", "proxyAccess"]) {
     $(id).addEventListener("change", renderSelections);
   }
   $("enableThinking").addEventListener("change", () => {
@@ -1634,8 +1624,7 @@
   const keyProviders = {
     openai: {label: "OpenAI", help: "Used by the OpenAI oracle and proxy. OPENAI_API_KEY takes precedence when set. Daybreak requires access enabled for your API project."},
     zai: {label: "Z.AI", help: "Used by the Z.AI oracle and proxy with the standard API endpoint. ZAI_API_KEY takes precedence when set."},
-    nvidia_nim: {label: "NVIDIA NIM", help: "Used by the NVIDIA NIM oracle and proxy. NVIDIA_API_KEY takes precedence when set."},
-    unsloth: {label: "Unsloth", help: "Used by the local Unsloth proxy. Paste the API key shown by your Unsloth server. UNSLOTH_API_KEY takes precedence when set."}
+    nvidia_nim: {label: "NVIDIA NIM", help: "Used by the NVIDIA NIM oracle and proxy. NVIDIA_API_KEY takes precedence when set."}
   };
   $("apiKeyProvider").addEventListener("change", () => {
     const provider = keyProviders[$("apiKeyProvider").value];
@@ -1710,17 +1699,6 @@
   $("finishSession").addEventListener("click", () => {
     const outcome = $("finishOutcome").value;
     if (confirm(`Finish this session as ${outcome}?`)) sessionAction("finish", {outcome});
-  });
-  $("launchModel").addEventListener("click", async () => {
-    try { await saveConfig(false); await action("/api/model/start"); }
-    catch (error) { toast(error.message, true); }
-  });
-  $("stopModel").addEventListener("click", () => {
-    if (confirm("Stop the Unsloth model launched by this command center?")) action("/api/model/stop");
-  });
-  $("checkContext").addEventListener("click", async () => {
-    try { const data = await api("/api/model/context"); $("actualContext").textContent = Number(data.context).toLocaleString(); toast("Running context checked"); }
-    catch (error) { toast(error.message, true); }
   });
   $("approveRoot").addEventListener("click", () => {
     openApprovalDialog(selected?.pending_approval);

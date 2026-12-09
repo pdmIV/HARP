@@ -132,7 +132,7 @@ def captured(operation) -> str:
 
 
 def start_session(mode: str = "hybrid", fresh_recon: bool = False) -> str:
-    return captured(lambda: harp.start_session(harp.load_config(ROOT / "harp.json"), RUNS, mode,
+    return captured(lambda: harp.start_session(harp.load_config(ROOT / "harp.json", mode=mode), RUNS, mode,
                                                fresh_recon=fresh_recon, owner_id=_session_owner()))
 
 
@@ -336,7 +336,7 @@ TOOLS = {
                      "offset": {"type": "integer", "minimum": 0}, "find": {"type": "string"},
                      "match_index": {"type": "integer", "minimum": 0, "maximum": 63}}, ["session", "source_id", "reason"]),
     "launch_control_center": (launch_control_center, "Open the local HARP web command center so the operator can configure the model and target and start a session.", {}, []),
-    "wait_for_session": (wait_for_session, "Wait for a new Hybrid session started in the web command center. Startup Nmap reconnaissance completes before this returns; use its compact structured findings to publish an oracle plan before any local delegation.",
+    "wait_for_session": (wait_for_session, "Wait for a new Hybrid session started in the web command center and return its state after startup reconnaissance.",
                          {"after": {"type": "string"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1200, "default": 1200}}, ["after"]),
     "start_session": (start_session, "Start Kali and reuse matching reconnaissance or scan in a selected experiment mode.",
                       {"mode": {"type": "string", "enum": ["local-only", "frontier-only", "hybrid"], "default": "hybrid"},

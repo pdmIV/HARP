@@ -6,7 +6,7 @@ The installed `harp-ai` command launches the dashboard from any directory;
 
 [Home](../README.md) · [Setup](setup.md) · [Configuration](configuration.md) · [Running sessions](running-sessions.md) · [Host protection](host-protection.md) · [Evaluation](evaluation.md)
 
-Kali WSL is the primary Windows setup. Native Kali Linux is also supported, whether installed on hardware or in VMware, VirtualBox, or another VM. Docker remains optional. HARP uses Python's standard library. Hosted models do not require Unsloth or a local GPU. Existing saved configurations keep their selected runtime; a fresh dashboard defaults to WSL on Windows and native Kali on Linux.
+Kali WSL is the primary Windows setup. Native Kali Linux is also supported, whether installed on hardware or in VMware, VirtualBox, or another VM. Docker remains optional. HARP uses Python's standard library. Oracle and proxy inference use hosted APIs. Existing saved configurations keep their selected runtime; a fresh dashboard defaults to WSL on Windows and native Kali on Linux.
 
 ## Existing Kali WSL
 
@@ -56,14 +56,7 @@ The following Docker setup is optional when using WSL:
    docker build -f Dockerfile.kali -t harp-kali:latest .
    ```
 
-3. Copy [harp.example.json](../harp.example.json) to `harp.json`. Configure hosted providers using the [configuration guide](configuration.md), or set the exact model ID exposed by Unsloth Desktop for a local proxy. The model API URL defaults to `http://127.0.0.1:8888/v1`; change the port if your installation uses another loopback port. In the command center, open **API Keys**, select Unsloth, paste its key, and click **Import API key**. The key under `.secrets` is encrypted for your Windows account and ignored by Git. For headless use, set `UNSLOTH_API_KEY` in the environment of the process running HARP. HARP reads it on demand, so Codex does not need a restart for the key.
-   For a GGUF model, an explicit 32K context with a BF16 KV cache can be launched with:
-
-   ```powershell
-   unsloth studio run --model 'HauhauCS/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive:Q4_K_P' --port 8888 --disable-tools --parallel 1 --max-seq-length 32768 --cache-type-k bf16 --cache-type-v bf16
-   ```
-
-   Change `32768` to `131072` for a 128K context if memory permits. `bf16` uses 16 bits per KV element, so it does not lower KV memory compared with `f16`. To reduce KV memory, try `q8_0` for both cache types and verify output quality on the lab tasks. Unsloth may cap automatic context sizing to fit GPU memory; HARP records the context the running server actually reports. The configured `max_input_tokens` is a prompt cap, not a request to fill the whole context.
+3. Copy [harp.example.json](../harp.example.json) to `harp.json` and configure the hosted oracle and proxy using the [configuration guide](configuration.md).
 4. For the local demo, start the sample target and its closed network:
 
    ```powershell
@@ -71,7 +64,7 @@ The following Docker setup is optional when using WSL:
    python harp.py doctor
    ```
 
-5. Configure Codex using the [MCP settings example](packaging.md#terminal-commands-and-saved-data), then restart it to load your local configuration. `.codex/` is ignored by Git; each operator supplies their own executable and workspace paths. `codex mcp get harp` shows whether the server is enabled. The MCP adapter uses only Python's standard library.
+For optional MCP access, configure Codex using the [MCP settings example](packaging.md#terminal-commands-and-saved-data), then restart it to load your local configuration. `.codex/` is ignored by Git; each operator supplies their own executable and workspace paths. `codex mcp get harp` shows whether the server is enabled. The MCP adapter uses only Python's standard library.
 
 Codex can then call `launch_control_center`, `wait_for_session`, `inspect_session`, `terminal`, `delegate_local`, `mark_success`, and `finish_session`. `start_session` remains available for an explicitly requested headless run.
 
@@ -89,4 +82,3 @@ Import credentials in **API Keys**, choose the planner in **Oracle model**, conf
 - [Docker network isolation and gateway mode](https://docs.docker.com/reference/cli/docker/network/create/)
 - [Docker resource limits](https://docs.docker.com/engine/containers/resource_constraints/)
 - [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp)
-- [Unsloth Desktop API endpoint](https://unsloth.ai/docs/basics/api)

@@ -20,12 +20,10 @@
     "max_tokens": 800
   },
   "local": {
-    "provider": "unsloth",
-    "base_url": "http://127.0.0.1:8888/v1",
-    "model": "REPLACE_WITH_UNSLOTH_MODEL_ID",
+    "provider": "nvidia_nim",
+    "model": "meta/llama-3.1-8b-instruct",
     "max_tokens": 1024,
     "max_input_tokens": 24000,
-    "api_key_env": "UNSLOTH_API_KEY",
     "input_usd_per_million": 0,
     "output_usd_per_million": 0
   }

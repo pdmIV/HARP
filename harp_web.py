@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import atexit
-from collections import deque
 from datetime import datetime, timezone
 import hmac
 import hashlib
@@ -16,7 +15,6 @@ from pathlib import Path
 import re
 import secrets
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -52,16 +50,13 @@ WEB = ASSETS / "web"
 HEARTBEAT = ROOT / ".gui_heartbeat"
 CONTROL_STATE = ROOT / ".control_center.json"
 OWNER_HEARTBEAT_AGE = 30
-KV_TYPES = ("f16", "bf16", "q8_0", "q4_0")
 SESSION_ID = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}\Z")
-KEY_PATTERN = re.compile(r"API Key:\s*(sk-unsloth-[A-Za-z0-9_-]+)")
 
 
 KEY_PROVIDERS = {
     "zai": ("zai.key", "ZAI_API_KEY", "Z.AI"),
     "openai": ("openai.key", "OPENAI_API_KEY", "OpenAI"),
     "nvidia_nim": ("nvidia.key", "NVIDIA_API_KEY", "NVIDIA NIM"),
-    "unsloth": ("unsloth.key", "UNSLOTH_API_KEY", "Unsloth"),
 }
 
 
@@ -72,57 +67,16 @@ def key_status() -> dict:
             for provider, (filename, env, _label) in KEY_PROVIDERS.items()}
 
 
-def build_launch_args(settings: dict) -> list[str]:
-    model = str(settings["model"]).strip()
-    if not model or model.startswith("-") or any(c in model for c in "\r\n\x00"):
-        raise ValueError("Enter a valid model ID")
-    port, context, parallel = (int(settings[k]) for k in ("port", "context", "parallel"))
-    cache_k, cache_v = settings["cache_k"], settings["cache_v"]
-    if not 1024 <= port <= 65535:
-        raise ValueError("Port must be 1024 through 65535")
-    if not 1024 <= context <= 131072:
-        raise ValueError("Context must be 1024 through 131072 tokens")
-    if not 1 <= parallel <= 4:
-        raise ValueError("Parallel slots must be 1 through 4")
-    if cache_k not in KV_TYPES or cache_v not in KV_TYPES:
-        raise ValueError("Choose a listed KV cache type")
-    return ["unsloth", "studio", "run", "--model", model, "--port", str(port),
-            "--disable-tools", "--parallel", str(parallel), "--max-seq-length", str(context),
-            "--cache-type-k", cache_k, "--cache-type-v", cache_v]
-
-
-def redact_model_log(line: str) -> str:
-    line = re.sub(r"sk-unsloth-[A-Za-z0-9_-]+", "[redacted]", line)
-    line = re.sub(r"(?i)(API Key:\s*)\S+", r"\1[redacted]", line)
-    line = re.sub(r"(?i)(Bearer\s+)\S+", r"\1[redacted]", line)
-    return line
-
-
-def api_port_open(port: int) -> bool:
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
-            return True
-    except OSError:
-        return False
-
-
-def studio_settings(cfg: dict) -> dict:
-    local = cfg["local"]
-    default = {"model": local["model"] if local.get("provider", "unsloth") == "unsloth" else "",
-               "port": urlparse(local.get("base_url", "http://127.0.0.1:8888/v1")).port or 8888,
-               "context": 32768, "cache_k": "bf16", "cache_v": "bf16", "parallel": 1}
-    return {**default, **(cfg.get("studio") or {})}
-
-
 def draft_config() -> dict:
     """Load the GUI draft, including before the first valid target is supplied."""
     if CONFIG.is_file():
-        return json.loads(CONFIG.read_text(encoding="utf-8"))
+        return harp.clear_retired_model_settings(json.loads(CONFIG.read_text(encoding="utf-8")))
     cfg = json.loads((ASSETS / "harp.htb.example.json").read_text(encoding="utf-8"))
     if os.name != "nt":
         cfg["runtime"] = "native"
     cfg["target"] = ""
-    cfg["local"]["model"] = ""
+    for role in ("local", "oracle"):
+        cfg[role].update(provider="", model="")
     return cfg
 
 
@@ -332,9 +286,6 @@ class HARPWebState:
         self.stopping_sessions: set[str] = set()
         self.starting_session = False
         self.dependencies = harp_dependencies.DependencyManager(ROOT)
-        self.model_process: subprocess.Popen | None = None
-        self.model_logs: deque[dict] = deque(maxlen=500)
-        self.model_log_id = 0
         self.last_browser_seen = 0.0
         self.alive = True
         self.heartbeat_thread = threading.Thread(target=self._heartbeat_loop, daemon=True)
@@ -355,18 +306,6 @@ class HARPWebState:
         harp.harp_callbacks.stop_all()
         HEARTBEAT.unlink(missing_ok=True)
         self.owner_heartbeat.unlink(missing_ok=True)
-        if self.model_process is not None and self.model_process.poll() is None:
-            self.stop_model()
-
-    def add_model_log(self, line: str):
-        with self.lock:
-            self.model_log_id += 1
-            self.model_logs.append({"id": self.model_log_id, "at": harp.now(),
-                                    "line": redact_model_log(line)[:3000]})
-
-    def model_logs_since(self, cursor: int) -> list[dict]:
-        with self.lock:
-            return [item for item in self.model_logs if item["id"] > cursor]
 
     def submit(self, name: str, operation, session_id: str | None = None) -> str:
         with self.lock:
@@ -400,16 +339,12 @@ class HARPWebState:
     def save_config(self, payload: dict) -> dict:
         with self.lock:
             cfg = draft_config()
-            studio = payload.get("studio") or studio_settings(cfg)
-            proxy_input = payload.get("local") or {}
-            proxy_provider = proxy_input.get("provider", cfg["local"].get("provider", "unsloth"))
-            if proxy_provider == "unsloth":
-                build_launch_args(studio)
+            local_input = payload.get("local") or {}
+            proxy_provider = local_input.get("provider", cfg["local"].get("provider", ""))
             for key in ("target", "htb_vpn_ip", "runtime", "wsl_distro", "wsl_user", "network", "network_policy", "scan_ports", "objective",
                         "container_memory", "container_cpus", "max_steps", "command_timeout_seconds", "whippet_enabled"):
                 if key in payload:
                     cfg[key] = payload[key]
-            local_input = proxy_input
             for key in ("max_input_tokens", "max_tokens", "temperature", "top_p", "command_checks", "enable_thinking", "prompt_cache_ttl", "reasoning_effort",
                         *harp_openai.PRICE_FIELDS):
                 if key in local_input:
@@ -417,13 +352,12 @@ class HARPWebState:
             if proxy_provider == "openai":
                 for key in ("base_url", "access_program"):
                     cfg["local"][key] = local_input.get(key, harp_openai.BASE if key == "base_url" else "daybreak_blue")
-            cfg["studio"] = studio
             cfg["local"]["provider"] = proxy_provider
-            if proxy_provider in ("nvidia_nim", "openai", "zai"):
-                cfg["local"]["model"] = str(local_input.get("model", cfg["local"].get("model", ""))).strip()
-            else:
-                cfg["local"]["model"] = str(studio["model"]).split(":", 1)[0]
-                cfg["local"]["base_url"] = f"http://127.0.0.1:{int(studio['port'])}/v1"
+            if "model" in local_input:
+                model = local_input["model"]
+                if not isinstance(model, str):
+                    raise ValueError("Proxy model ID must be text")
+                cfg["local"]["model"] = model.strip()
             if "oracle" in payload:
                 cfg["oracle"] = {**cfg.get("oracle", {}), **payload["oracle"]}
             temporary = CONFIG.with_suffix(".json.tmp")
@@ -433,64 +367,14 @@ class HARPWebState:
                 if not cfg["target"]:
                     validation = {**cfg, "target": "10.10.10.10"}
                     temporary.write_text(json.dumps(validation), encoding="utf-8")
-                    harp.load_config(temporary)
+                    harp.load_config(temporary, mode=None)
                     temporary.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
                 else:
-                    harp.load_config(temporary)
+                    harp.load_config(temporary, mode=None)
                 temporary.replace(CONFIG)
             finally:
                 temporary.unlink(missing_ok=True)
             return cfg
-
-    def start_model(self) -> str:
-        cfg = draft_config()
-        settings = studio_settings(cfg)
-        args = build_launch_args(settings)
-        if api_port_open(int(settings["port"])):
-            return "A model is already listening on that port; monitoring it."
-        with self.lock:
-            if self.model_process is not None and self.model_process.poll() is None:
-                raise ValueError("A model launched by HARP is already running")
-            executable = shutil.which("unsloth")
-            if not executable:
-                raise RuntimeError("The unsloth command is not on this Python process's PATH")
-            args[0] = executable
-            flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-            self.model_process = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE,
-                                                  stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                                  errors="replace", bufsize=1, creationflags=flags)
-            process = self.model_process
-        self.add_model_log("Launching Unsloth Studio with server-side tools disabled.\n")
-        threading.Thread(target=self._read_model_output, args=(process,), daemon=True).start()
-        return "Unsloth Studio launch started"
-
-    def _read_model_output(self, process):
-        assert process.stdout is not None
-        for line in process.stdout:
-            match = KEY_PATTERN.search(line)
-            if match:
-                try:
-                    with self.lock:
-                        harp_secret.save_key(ROOT / ".secrets" / "unsloth.key", match.group(1))
-                    self.add_model_log("Model API key stored encrypted for this Windows account.\n" if os.name == "nt"
-                                       else "Model API key saved with owner-only Linux permissions.\n")
-                except Exception as error:
-                    self.add_model_log(f"Could not store model API key: {error}\n")
-            self.add_model_log(line)
-        self.add_model_log(f"Unsloth Studio exited ({process.wait()}).\n")
-
-    def stop_model(self) -> str:
-        with self.lock:
-            process = self.model_process
-            if process is None or process.poll() is not None:
-                return "No model launched by HARP is running"
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                               capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=15)
-            else:
-                process.terminate()
-        self.add_model_log("Stopped model launched by HARP.\n")
-        return "Model stop requested"
 
     def session_list(self) -> list[dict]:
         result = []
@@ -663,19 +547,14 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                 query = parse_qs(parsed.query)
                 selected = query.get("session", [""])[0]
                 cursor = int(query.get("cursor", ["0"])[0])
-                model_cursor = int(query.get("model_cursor", ["0"])[0])
                 state = self.server.state
                 cfg = draft_config()
-                port = int(studio_settings(cfg)["port"])
                 listed = state.session_list()
                 payload = {"config": cfg, "keys": key_status(), "sessions": listed,
                            "version": harp_version.VERSION,
                            "dependencies": {**state.dependencies.status(cfg),
                                             "blocked": state.starting_session or any(x["status"] in ("active", "recon") for x in listed)},
-                           "selected": state.session_view(selected, cursor) if selected and any(x["id"] == selected for x in listed) else None,
-                           "model": {"listening": api_port_open(port), "port": port,
-                                     "owned_running": bool(state.model_process and state.model_process.poll() is None),
-                                     "logs": state.model_logs_since(model_cursor)}}
+                           "selected": state.session_view(selected, cursor) if selected and any(x["id"] == selected for x in listed) else None}
                 self._json(200, payload)
             elif (match := re.fullmatch(r"/api/sessions/([^/]+)/replay", parsed.path)):
                 session_id = match.group(1)
@@ -707,13 +586,10 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                 if job is None:
                     raise ValueError("Job not found")
                 self._json(200, {"job": job})
-            elif parsed.path == "/api/model/context":
-                cfg = harp.load_config(CONFIG)
-                self._json(200, {"context": harp.model_context_tokens(cfg["local"])})
             elif parsed.path == "/api/oracle/models":
                 query = parse_qs(parsed.query)
                 provider = query.get("provider", ["nvidia_nim"])[0]
-                if provider not in ("nvidia_nim", "openai", "zai"):
+                if provider not in harp.MODEL_PROVIDERS:
                     raise ValueError("Choose a hosted model provider")
                 config = {"base_url": query.get("base_url", [harp_openai.BASE])[0]}
                 self._json(200, {"models": harp_openai.models(config) if provider == "openai" else harp_zai.models() if provider == "zai" else harp_nim.models()})
@@ -789,9 +665,8 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                 elif path == "/api/settings/apply":
                     with state.lock:
                         if (state.starting_session or state.session_jobs or state.dependencies.installing
-                                or any(x["status"] in ("active", "recon") for x in state.session_list())
-                                or (state.model_process is not None and state.model_process.poll() is None)):
-                            raise ValueError("Stop active sessions and HARP-managed models, and finish dependency operations before restoring settings")
+                                or any(x["status"] in ("active", "recon") for x in state.session_list())):
+                            raise ValueError("Stop active sessions and finish dependency operations before restoring settings")
                         result = harp_snapshots.apply(CONFIG, body.get("snapshot"), draft_config(), body.get("current_ui", {}), body.get("restore_keys", False))
                     self._json(200, result)
                 elif path == "/api/settings/recovery":
@@ -839,12 +714,6 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                     "message": "Speed test complete", "results": harp_nim.benchmark(models)})
                 self._json(202, {"job": job})
                 return
-            if path == "/api/model/start":
-                self._json(200, {"message": state.start_model()})
-                return
-            if path == "/api/model/stop":
-                self._json(200, {"message": state.stop_model()})
-                return
             if path == "/api/sessions/start":
                 mode = body.get("mode", "hybrid")
                 if mode not in ("hybrid", "local-only", "frontier-only"):
@@ -857,21 +726,11 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                         raise ValueError("Wait for dependency installation to finish before starting a session")
                     if state.starting_session or any(item["status"] in ("active", "recon") for item in state.session_list()):
                         raise ValueError("A session is already starting or active")
-                cfg = harp.load_config(CONFIG)
-                if mode == "hybrid" and cfg.get("oracle", {}).get("provider") in ("nvidia_nim", "openai", "zai"):
-                    (harp_zai.key() if cfg["oracle"]["provider"] == "zai" else
-                     harp_openai.key() if cfg["oracle"]["provider"] == "openai" else harp_nim.key())
+                cfg = harp.load_config(CONFIG, mode=mode)
+                if mode == "hybrid":
+                    harp.model_api_key(cfg["oracle"]["provider"])
                 if mode != "frontier-only":
-                    if not cfg["local"]["model"]:
-                        raise ValueError("Choose a proxy model first")
-                    if cfg["local"].get("provider") == "nvidia_nim":
-                        harp_nim.key()
-                    elif cfg["local"].get("provider") == "zai":
-                        harp_zai.key()
-                    elif cfg["local"].get("provider") == "openai":
-                        harp_openai.key()
-                    elif not api_port_open(int(studio_settings(cfg)["port"])):
-                        raise ValueError("Start the Unsloth proxy model first")
+                    harp.model_api_key(cfg["local"]["provider"])
                 with state.lock:
                     if state.starting_session or any(item["status"] in ("active", "recon") for item in state.session_list()):
                         raise ValueError("A session is already starting or active")
@@ -883,7 +742,7 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                         prepare_runtime(cfg)
                         run_dir = harp.start_session(cfg, RUNS, mode, fresh_recon=fresh_recon,
                                                      owner_id=state.owner_id)
-                        if mode == "hybrid" and cfg.get("oracle", {}).get("provider") in ("nvidia_nim", "openai", "zai"):
+                        if mode == "hybrid":
                             def run_oracle():
                                 try:
                                     harp_nim.run(run_dir)

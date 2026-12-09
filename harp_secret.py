@@ -36,7 +36,7 @@ def _crypt(value: bytes, *, decrypt: bool) -> bytes:
     )
     args = ([ctypes.byref(input_blob), None, None, None, None, 1, ctypes.byref(output_blob)]
             if decrypt else
-            [ctypes.byref(input_blob), "HARP Unsloth API key", None, None, None, 1,
+            [ctypes.byref(input_blob), "HARP API key", None, None, None, 1,
              ctypes.byref(output_blob)])
     if not function(*args):
         raise ctypes.WinError()

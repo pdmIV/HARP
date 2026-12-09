@@ -13,7 +13,7 @@ import harp_secret
 FORMAT = "harp-settings"
 VERSION = 1
 MAX_BYTES = 48 * 1024
-KEY_FILES = {"openai": "openai.key", "zai": "zai.key", "nvidia_nim": "nvidia.key", "unsloth": "unsloth.key"}
+KEY_FILES = {"openai": "openai.key", "zai": "zai.key", "nvidia_nim": "nvidia.key"}
 UI_DEFAULTS = {"theme": "dark", "glass_hue": 215, "glass_opacity": 62, "mode": "hybrid", "replay_speed": "1",
                "replay_skip_idle": True, "fresh_recon": False, "api_key_provider": "openai", "animation_mode": "on"}
 
@@ -22,6 +22,8 @@ def ui_settings(value):
     if not isinstance(value, dict) or set(value) - set(UI_DEFAULTS):
         raise ValueError("Invalid interface settings")
     result = {**UI_DEFAULTS, **value}
+    if result["api_key_provider"] == "unsloth":
+        result["api_key_provider"] = UI_DEFAULTS["api_key_provider"]
     for name, choices in {"theme": ("light", "dark", "amoled"), "mode": ("hybrid", "local-only", "frontier-only"),
                           "replay_speed": ("1", "2", "4", "8", "16", "32"), "api_key_provider": tuple(KEY_FILES),
                           "animation_mode": ("on", "system", "off")}.items():
@@ -70,12 +72,14 @@ def validate(snapshot, config_path):
         raise ValueError("Invalid snapshot creation timestamp") from None
     cfg = copy.deepcopy(snapshot.get("config"))
     if (not isinstance(cfg, dict) or not isinstance(cfg.get("local"), dict)
-            or not isinstance(cfg.get("oracle", {}), dict) or not isinstance(cfg.get("studio", {}), dict)):
+            or not isinstance(cfg.get("oracle", {}), dict)):
         raise ValueError("Snapshot configuration must contain valid model settings")
+    harp.clear_retired_model_settings(cfg)
     ui = ui_settings(snapshot.get("ui"))
     keys = snapshot.get("keys", {})
-    if not isinstance(keys, dict) or set(keys) - set(KEY_FILES):
+    if not isinstance(keys, dict) or set(keys) - (KEY_FILES.keys() | {"unsloth"}):
         raise ValueError("Snapshot contains an unknown API key provider")
+    keys = {provider: value for provider, value in keys.items() if provider in KEY_FILES}
     for value in keys.values():
         if not isinstance(value, str) or not 1 <= len(value) <= 4096 or any(not 33 <= ord(c) <= 126 for c in value):
             raise ValueError("Snapshot contains an invalid API key")
@@ -86,13 +90,7 @@ def validate(snapshot, config_path):
     temporary = config_path.with_name("snapshot-validation-" + uuid.uuid4().hex + ".json")
     try:
         write_private(temporary, json.dumps(candidate, allow_nan=False).encode())
-        harp.load_config(temporary)
-        if cfg.get("studio"):
-            import harp_web
-            studio = {**harp_web.studio_settings(cfg), **cfg["studio"]}
-            if not studio.get("model"):
-                studio["model"] = "snapshot-validation"
-            harp_web.build_launch_args(studio)
+        harp.load_config(temporary, mode=None)
     except (KeyError, TypeError, OverflowError) as error:
         raise ValueError("Snapshot configuration is incomplete or has invalid field types") from error
     finally:
@@ -103,7 +101,7 @@ def validate(snapshot, config_path):
 def export(config_path, cfg, ui, include_keys=False):
     if type(include_keys) is not bool:
         raise ValueError("Include API keys must be a boolean")
-    config = copy.deepcopy(cfg)
+    config = harp.clear_retired_model_settings(copy.deepcopy(cfg))
     config.pop("ui", None)
     result = {"format": FORMAT, "version": VERSION, "created_at": harp.now(), "config": config, "ui": ui_settings(ui)}
     if include_keys:

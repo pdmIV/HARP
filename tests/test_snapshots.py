@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+import harp
 import harp_snapshots as snapshots
 import harp_web
 
@@ -17,8 +18,6 @@ class SnapshotTests(unittest.TestCase):
         cfg = json.loads(Path("harp.example.json").read_text())
         cfg.update(authorized_scope=["192.0.2.0/24"], max_model_calls=17)
         cfg["oracle"].update(web_search_enabled=True)
-        cfg["studio"] = {"model": "example/model", "port": 8888, "context": 32768,
-                         "cache_k": "q8_0", "cache_v": "bf16", "parallel": 2}
         return cfg
 
     def test_round_trip_replaces_complete_settings_and_creates_recovery(self):
@@ -40,7 +39,6 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(saved["max_steps"], original["max_steps"])
             self.assertEqual(saved["max_model_calls"], 17)
             self.assertEqual(saved["authorized_scope"], ["192.0.2.0/24"])
-            self.assertEqual(saved["studio"], original["studio"])
             self.assertTrue(saved["oracle"]["web_search_enabled"])
             self.assertNotIn("extra_setting", saved)
             self.assertEqual(saved["ui"], ui)
@@ -55,6 +53,34 @@ class SnapshotTests(unittest.TestCase):
             del backup["ui"]["glass_hue"], backup["ui"]["glass_opacity"]
             ui = snapshots.preview(backup, path)["ui"]
             self.assertEqual((ui["theme"], ui["glass_hue"], ui["glass_opacity"]), ("light", 215, 62))
+
+    def test_old_backups_restore_with_unselected_retired_models(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp) / "harp.json"
+            cfg = self.config()
+            legacy = snapshots.export(path, cfg, {})
+            legacy["config"]["local"].update(provider="unsloth", model="old/model",
+                                               base_url="http://127.0.0.1:8888/v1")
+            legacy["config"]["oracle"]["provider"] = "codex"
+            legacy["config"]["studio"] = {"model": "old/model"}
+            legacy["keys"] = {"unsloth": "test-retired-key"}
+            legacy["ui"]["api_key_provider"] = "unsloth"
+            path.write_text(json.dumps(legacy["config"]), encoding="utf-8")
+
+            with patch.object(harp_web, "CONFIG", path):
+                draft = harp_web.draft_config()
+            self.assertEqual(draft["oracle"]["provider"], "")
+            self.assertEqual(draft["local"]["model"], "")
+            self.assertNotIn("studio", draft)
+            with patch.object(snapshots.harp_secret, "save_key") as save:
+                restored = snapshots.apply(path, legacy, cfg, {}, restore_keys=True)
+                save.assert_not_called()
+            self.assertEqual(restored["config"]["local"]["provider"], "")
+            self.assertEqual(restored["config"]["oracle"]["model"], "")
+            self.assertTrue(restored["config"]["oracle"]["web_search_enabled"])
+            self.assertEqual(restored["ui"]["api_key_provider"], "openai")
+            with self.assertRaisesRegex(ValueError, "Choose a hosted provider and model"):
+                harp.load_config(path)
 
     def test_invalid_files_never_change_configuration(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
@@ -164,7 +190,7 @@ class SnapshotTests(unittest.TestCase):
         handler._body = Mock(return_value={"snapshot": {}})
         handler._json = Mock()
         state = SimpleNamespace(lock=threading.RLock(), starting_session=False, session_jobs=set(),
-                                dependencies=SimpleNamespace(installing=False), model_process=None,
+                                dependencies=SimpleNamespace(installing=False),
                                 session_list=lambda: [{"status": "active"}])
         handler.server = SimpleNamespace(state=state)
         with patch.object(snapshots, "apply") as apply:

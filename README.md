@@ -26,8 +26,8 @@ HARP's managed batch connection reuses one loaded graph across queries and start
 
 | Component       | Options                                                              |
 | --------------- | -------------------------------------------------------------------- |
-| Oracle          | OpenAI API, Z.AI API, NVIDIA NIM, or Codex via MCP                   |
-| Proxy model     | OpenAI API, Z.AI API, NVIDIA NIM, or local Unsloth                   |
+| Oracle          | OpenAI API, Z.AI API, or NVIDIA NIM |
+| Proxy model     | OpenAI API, Z.AI API, or NVIDIA NIM |
 | Kali runtime    | Kali WSL (primary on Windows), native Kali Linux, or optional Docker |
 | Experiment mode | Hybrid, proxy only, or frontier only                                 |
 
@@ -53,7 +53,7 @@ For a source checkout:
 1. Follow [Setup](docs/setup.md) for Kali WSL, the primary Windows setup, or native Kali Linux on hardware or in a VM. Run the [dependency installer](docs/dependencies.md) for that runtime. It includes Whippet, NetworkX, BloodHound CE's collector, Certipy, and HARP's existing tools.
 2. Run `python harp_web.py` from the repository root.
 3. Import credentials in **API Keys**, select models in **Oracle model** and **Proxy model**, and save your target and Kali runtime in **Configuration**.
-4. Follow [Running sessions](docs/running-sessions.md) to start a run or connect Codex through MCP.
+4. Follow [Running sessions](docs/running-sessions.md) to configure models and start a run.
 
 OpenAI and NVIDIA NIM pairings do not require a local GPU. Daybreak Blue requires API project access; selecting it in HARP does not grant that access.
 
@@ -61,12 +61,12 @@ OpenAI and NVIDIA NIM pairings do not require a local GPU. Daybreak Blue require
 
 | Guide                                            | Contents                                                                                                  |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| [Setup](docs/setup.md)                           | Prerequisites, WSL, Docker demo, Unsloth, and MCP setup                                                   |
+| [Setup](docs/setup.md)                           | Prerequisites, WSL, Docker demo, and MCP setup                                                   |
 | [Packaging and releases](docs/packaging.md)      | `harp-ai`, pipx installation, bundled resources, CI checks, and PyPI Trusted Publishing                    |
 | [Install dependencies](docs/dependencies.md)     | WSL/Docker installers, Whippet and AD tools, offline checks, and revision selection                       |
 | [Configuration](docs/configuration.md)           | Providers, model selection, API keys, limits, context, caching, costs, and access errors                  |
 | [Settings snapshots](docs/settings-snapshots.md) | Export and restore complete saved settings, interface preferences, optional API keys, and recovery copies |
-| [Running sessions](docs/running-sessions.md)     | Hosted and Codex workflows, dashboard, CLI, reconnaissance, flags, artifacts, replay, and VPN routing     |
+| [Running sessions](docs/running-sessions.md)     | Hosted model setup, dashboard, CLI, reconnaissance, flags, artifacts, replay, and VPN routing     |
 | [Versioning](docs/versioning.md)                 | Release numbering, archive compatibility, and version updates                                             |
 | [Image evidence](docs/image-evidence.md)         | PNG/JPEG previews, oracle-directed GLM 5.3 Flash image input, and transcription verification              |
 | [Web research](docs/web-research.md)             | Experimental oracle-directed Z.AI search, bounded source reads, caching, and research budgets             |

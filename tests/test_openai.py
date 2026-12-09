@@ -38,7 +38,7 @@ class OpenAITests(unittest.TestCase):
         self.assertEqual(ledger[0]["prompt_tokens"], 25)
         self.assertEqual(ledger[0]["completion_tokens"], 12)
 
-    def test_save_both_openai_roles_without_unsloth(self):
+    def test_save_both_openai_roles(self):
         cfg = json.loads(Path("harp.example.json").read_text())
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             path = Path(temp) / "harp.json"
@@ -264,7 +264,7 @@ class KeyImportTests(unittest.TestCase):
         return handler
 
     def test_all_providers_use_the_existing_encrypted_key_files(self):
-        for provider, filename in (("openai", "openai.key"), ("zai", "zai.key"), ("nvidia_nim", "nvidia.key"), ("unsloth", "unsloth.key")):
+        for provider, filename in (("openai", "openai.key"), ("zai", "zai.key"), ("nvidia_nim", "nvidia.key")):
             with self.subTest(provider=provider):
                 handler = self.handler(provider)
                 with patch.object(handler, "_authorized", return_value=True), patch.object(handler, "_body", return_value={"key": " test-secret "}), patch.object(handler, "_json") as reply, patch.object(harp_web.harp_secret, "save_key") as save:
@@ -274,7 +274,7 @@ class KeyImportTests(unittest.TestCase):
                 self.assertNotIn("test-secret", str(reply.call_args))
 
     def test_invalid_key_or_provider_does_not_replace_saved_key(self):
-        for provider, value in (("unsloth", ""), ("unsloth", "a b"), ("unsloth", "abc\x00"), ("openai", "x" * 4097), ("nvidia_nim", None), ("../openai", "test-secret")):
+        for provider, value in (("unsloth", "obsolete-key"), ("zai", ""), ("zai", "a b"), ("zai", "abc\x00"), ("openai", "x" * 4097), ("nvidia_nim", None), ("../openai", "test-secret")):
             with self.subTest(provider=provider, value_type=type(value).__name__):
                 handler = self.handler(provider)
                 with patch.object(handler, "_authorized", return_value=True), patch.object(handler, "_body", return_value={"key": value}), patch.object(handler, "_json") as reply, patch.object(harp_web.harp_secret, "save_key") as save:
@@ -290,7 +290,7 @@ class KeyImportTests(unittest.TestCase):
             (secret_dir / "unsloth.key").write_text("encrypted placeholder")
             status = harp_web.key_status()
         self.assertTrue(status["openai"]["environment"])
-        self.assertTrue(status["unsloth"]["saved"])
+        self.assertNotIn("unsloth", status)
         self.assertFalse(status["nvidia_nim"]["saved"])
         self.assertNotIn("test-env-secret", json.dumps(status))
         decrypt.assert_not_called()

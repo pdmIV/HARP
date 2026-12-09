@@ -6,7 +6,6 @@ import tempfile
 import threading
 import time
 import unittest
-from collections import deque
 from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
@@ -1325,8 +1324,7 @@ class HarpTests(unittest.TestCase):
             config_path = Path(temp) / "harp.json"
             state = object.__new__(harp_web.HARPWebState)
             state.lock = threading.RLock()
-            payload = {"studio": {"model": "example/model:Q4_K_P", "port": 8888,
-                                  "context": 32768, "cache_k": "q8_0", "cache_v": "q8_0", "parallel": 1}}
+            payload = {"local": {"provider": "nvidia_nim", "model": "example/model"}}
             with patch.object(harp_web, "CONFIG", config_path):
                 saved = state.save_config(payload)
                 self.assertEqual(saved["target"], "")
@@ -1334,7 +1332,7 @@ class HarpTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     harp.load_config(config_path)
                 saved = state.save_config({"target": "10.10.11.123"})
-                self.assertEqual(harp.load_config(config_path)["target"], "10.10.11.123")
+                self.assertEqual(harp.load_config(config_path, mode="local-only")["target"], "10.10.11.123")
 
     def test_whippet_setting_defaults_on_and_persists_for_new_sessions(self):
         cfg = json.loads(Path("harp.example.json").read_text())
@@ -1454,24 +1452,21 @@ class HarpTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     harp.load_config(path)
 
-    def test_local_request_disables_unsloth_host_tools(self):
-        model = json.loads(Path("harp.example.json").read_text())["local"]
-        model["model"] = "test-model"
-        captured = []
-
-        def fake_open(request, timeout):
-            captured.append(json.loads(request.data))
-            reply = {"choices": [{"message": {"content": "{}"}}],
-                     "usage": {"prompt_tokens": 12, "completion_tokens": 3}}
-            return io.BytesIO(json.dumps(reply).encode())
-
-        ledger = []
-        with patch.dict(os.environ, {"UNSLOTH_API_KEY": "test-secret"}), \
-             patch.object(harp.urllib.request, "urlopen", side_effect=fake_open):
-            harp.api_chat(model, "system", "user", ledger)
-        self.assertIs(captured[0]["enable_tools"], False)
-        self.assertEqual(captured[0]["enabled_tools"], [])
-        self.assertEqual(ledger[0]["prompt_tokens"], 12)
+    def test_retired_models_cannot_be_used_for_inference_or_new_sessions(self):
+        cfg = json.loads(Path("harp.example.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp) / "harp.json"
+            for provider in ("codex", "unsloth"):
+                for role in ("local", "oracle"):
+                    with self.subTest(provider=provider, role=role):
+                        retired = {**cfg[role], "provider": provider}
+                        path.write_text(json.dumps({**cfg, role: retired}), encoding="utf-8")
+                        with self.assertRaisesRegex(ValueError, "provider must be"):
+                            harp.load_config(path)
+                        with patch.object(harp.urllib.request, "urlopen") as fetch:
+                            with self.assertRaisesRegex(ValueError, "provider must be"):
+                                harp.api_chat(retired, "system", "user", [])
+                            fetch.assert_not_called()
 
     def test_nim_proxy_uses_separate_model_and_supported_request(self):
         config = json.loads(Path("harp.example.json").read_text())
@@ -1549,7 +1544,7 @@ class HarpTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "at least 4096"):
                 harp.load_config(path)
 
-    def test_web_config_can_select_nim_proxy_without_unsloth_server(self):
+    def test_web_config_can_save_proxy_independently(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             config_path = Path(temp) / "harp.json"
             state = object.__new__(harp_web.HARPWebState)
@@ -1564,12 +1559,11 @@ class HarpTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             secret_dir = Path(temp) / ".secrets"
             secret_dir.mkdir()
-            key_file = secret_dir / "unsloth.key"
+            key_file = secret_dir / "openai.key"
             harp_secret.save_key(key_file, "test-value")
-            model = {"api_key_env": "UNSLOTH_API_KEY"}
             with patch.object(harp.harp_paths, "data_dir", return_value=Path(temp)), \
-                 patch.dict(os.environ, {"UNSLOTH_API_KEY": ""}):
-                self.assertEqual(harp.local_api_key(model), "test-value")
+                 patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+                self.assertEqual(harp.model_api_key("openai"), "test-value")
 
     def test_approved_root_command_is_not_tactical_intervention(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
@@ -1581,34 +1575,6 @@ class HarpTests(unittest.TestCase):
             self.assertEqual(state["root_approvals"], 1)
             self.assertTrue(state["observations"][-1]["as_root"])
             self.assertIsNone(state["human_intervention_at"])
-
-    def test_web_launch_arguments_and_log_redaction(self):
-        args = harp_web.build_launch_args({"model": "example/model:Q4_K_P", "port": 8888,
-                                           "context": 32768, "parallel": 1,
-                                           "cache_k": "bf16", "cache_v": "q8_0"})
-        self.assertIn("--disable-tools", args)
-        self.assertEqual(args[args.index("--max-seq-length") + 1], "32768")
-        self.assertNotIn("sk-unsloth-test123", harp_web.redact_model_log("API Key: sk-unsloth-test123"))
-
-    def test_web_captures_generated_key_without_logging_it(self):
-        for platform, message in (("nt", "stored encrypted"),
-                                  ("posix", "saved with owner-only Linux permissions")):
-            with self.subTest(platform=platform), \
-                    patch.object(harp_web, "os", SimpleNamespace(name=platform)):
-                state = object.__new__(harp_web.HARPWebState)
-                state.lock = threading.RLock()
-                state.model_logs = deque(maxlen=500)
-                state.model_log_id = 0
-                process = type("FakeProcess", (), {"stdout": io.StringIO("API Key: sk-unsloth-test123\n"),
-                                                    "returncode": 0,
-                                                    "wait": lambda self: 0})()
-                with patch.object(harp_web.harp_secret, "save_key") as save_key:
-                    state._read_model_output(process)
-                save_key.assert_called_once_with(harp_web.ROOT / ".secrets" / "unsloth.key",
-                                                 "sk-unsloth-test123")
-                logs = list(state.model_logs)
-                self.assertTrue(any(message in item["line"] for item in logs))
-                self.assertNotIn("sk-unsloth-test123", str(logs))
 
     def test_evidence_backed_flag_capture_and_unseen_status(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:

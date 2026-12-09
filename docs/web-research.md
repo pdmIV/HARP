@@ -2,9 +2,9 @@
 
 For query regressions, HTTP failure tests and live replays of sanitized log examples, see [CVE API validation](cve-api-validation.md). Offline results and live retrieval results are reported separately.
 
-Enable **Web research (experimental)** in **Oracle model**, directly beneath adaptive reasoning, and save the oracle settings. It defaults off and applies only to new sessions. Existing sessions retain their captured configuration. Research supports Codex via MCP and hosted Z.AI, OpenAI, and NVIDIA NIM oracles. Explicit CVE discovery uses the official [CVE Search API](https://search.cve.org/api-docs/) without an API key; general web research uses Z.AI `search-prime` with the imported Z.AI key or `ZAI_API_KEY`. General-search entitlement and billing are separate from model access.
+Enable **Web research (experimental)** in **Oracle model**, directly beneath adaptive reasoning, and save the oracle settings. It defaults off and applies only to new sessions. Existing sessions retain their captured configuration. Research supports hosted Z.AI, OpenAI, and NVIDIA NIM oracles. Explicit CVE discovery uses the official [CVE Search API](https://search.cve.org/api-docs/) without an API key; general web research uses Z.AI `search-prime` with the imported Z.AI key or `ZAI_API_KEY`. General-search entitlement and billing are separate from model access.
 
-The setting is `oracle.web_search_enabled`, a JSON boolean. Disabled sessions never use these research tools. Enabling search does not make it automatic: the oracle must identify a specific missing fact that could change the next action. Ordinary reconnaissance and commands continue without research calls. The proxy can request oracle help for a documentation gap but has no independent search allowance in this first implementation. Unsloth server-side tools remain disabled.
+The setting is `oracle.web_search_enabled`, a JSON boolean. Disabled sessions never use these research tools. Enabling search does not make it automatic: the oracle must identify a specific missing fact that could change the next action. Ordinary reconnaissance and commands continue without research calls. The proxy can request oracle help for a documentation gap but has no independent search allowance in this first implementation.
 
 ## CVE discovery, date and goal relevance
 

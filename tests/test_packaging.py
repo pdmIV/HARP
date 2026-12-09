@@ -40,7 +40,7 @@ class PackagingTests(unittest.TestCase):
         # Avoid reading the developer's real stored credentials in this test.
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp, \
                 patch.dict(os.environ, {"HARP_HOME": temp, "NVIDIA_API_KEY": "",
-                                       "OPENAI_API_KEY": "", "ZAI_API_KEY": "", "UNSLOTH_API_KEY": ""}):
+                                       "OPENAI_API_KEY": "", "ZAI_API_KEY": ""}):
             keys = Path(temp) / ".secrets"
             keys.mkdir()
             for provider, filename in ((harp_nim, "nvidia.key"), (harp_openai, "openai.key"),
@@ -49,10 +49,6 @@ class PackagingTests(unittest.TestCase):
                 with patch.object(provider.harp_secret, "load_key", return_value="synthetic") as load:
                     self.assertEqual(provider.key(), "synthetic")
                     load.assert_called_once_with(keys / filename)
-            (keys / "unsloth.key").touch()
-            with patch.object(harp.harp_secret, "load_key", return_value="synthetic") as load:
-                self.assertEqual(harp.local_api_key({"api_key_env": "UNSLOTH_API_KEY"}), "synthetic")
-                load.assert_called_once_with(keys / "unsloth.key")
 
     def test_dependency_arguments_reach_existing_installer_in_order(self):
         options = ["--runtime", "wsl", "--distro", "chosen-kali", "--user", "labuser", "--check"]
@@ -80,7 +76,7 @@ class PackagingTests(unittest.TestCase):
                 patch.object(harp, "load_config", side_effect=ValueError("synthetic")) as load, \
                 contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(harp_cli.main(["cli", "doctor"]), 1)
-            load.assert_called_once_with(Path(temp) / "harp.json")
+            load.assert_called_once_with(Path(temp) / "harp.json", mode=None)
 
 
 if __name__ == "__main__":

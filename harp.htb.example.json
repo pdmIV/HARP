@@ -14,11 +14,13 @@
   "command_timeout_seconds": 60,
   "container_memory": "512m",
   "container_cpus": "1.0",
+  "oracle": {
+    "provider": "nvidia_nim",
+    "model": "meta/llama-3.1-8b-instruct"
+  },
   "local": {
-    "provider": "unsloth",
-    "base_url": "http://127.0.0.1:8888/v1",
-    "model": "REPLACE_WITH_UNSLOTH_MODEL_ID",
-    "api_key_env": "UNSLOTH_API_KEY",
+    "provider": "nvidia_nim",
+    "model": "meta/llama-3.1-8b-instruct",
     "input_usd_per_million": 0,
     "output_usd_per_million": 0
   }
