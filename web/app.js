@@ -1516,25 +1516,15 @@
   $("refreshSessions").addEventListener("click", poll);
   const sessionNavigator = $("sessionNavigator");
   const sessionList = $("sessionList");
-  let sidebarSessionScroll = {top: 0, left: 0};
   $("openSessionNavigator").addEventListener("click", () => {
     if (sessionNavigator.open) return;
-    sidebarSessionScroll = {top: sessionList.scrollTop, left: sessionList.scrollLeft};
-    sessionNavigator.append(sessionList);
     sessionNavigator.showModal();
     sessionList.scrollTop = 0;
-    sessionList.scrollLeft = 0;
     sessionList.querySelector(".selected")?.scrollIntoView({block: "nearest"});
   });
   $("closeSessionNavigator").addEventListener("click", () => sessionNavigator.close());
   sessionNavigator.addEventListener("click", event => {
     if (event.target === sessionNavigator) sessionNavigator.close();
-  });
-  sessionNavigator.addEventListener("close", () => {
-    if (sessionNavigator.open) return;
-    $("sidebarSessions").append(sessionList);
-    sessionList.scrollTop = sidebarSessionScroll.top;
-    sessionList.scrollLeft = sidebarSessionScroll.left;
   });
   for (const id of ["modeSelect", "replaySpeed", "replaySkipIdle", "freshRecon", "apiKeyProvider"]) $(id).addEventListener("change", rememberInterfaceSettings);
   $("snapshotExport").addEventListener("click", exportSettings);

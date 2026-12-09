@@ -471,41 +471,42 @@ console.log("Persistent success UI checks passed: new instance, session switchin
   console.log("Session switching checks passed: instant cached view, immediate fetch, abort, stale-response protection.");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 
+// The toolbar opens the dialog that owns the list.
+assert.match(html, /<div class="top-actions">\s*<button id="openSessionNavigator"[^>]*>Recorded Sessions Picker<\/button>\s*<button id="saveSession"/);
+assert.doesNotMatch(html.match(/<aside class="sidebar">[\s\S]*?<\/aside>/)[0], /id="(?:openSessionNavigator|sessionList)"/);
+assert.match(html, /<dialog id="sessionNavigator"[^>]*>[\s\S]*?id="sessionList"[\s\S]*?<\/dialog>/);
+
 // Stable keyed rows must retain hover/focus across polling, including large lists.
 const manySessions = Array.from({length: 150}, (_, index) => ({id: `session-${index}`, status: "finished", mode: "hybrid", target: `lab-${index}`}));
 context.ui.setSessions(manySessions);
 context.ui.renderSessions();
-const sidebar = nodes.get("sessionList");
-assert.equal(sidebar.children.length, 150);
-sidebar.scrollTop = 90;
-sidebar.scrollLeft = 20;
+const sessionList = nodes.get("sessionList");
+assert.equal(sessionList.children.length, 150);
+sessionList.scrollTop = 90;
 let scrolledToCurrent = false;
-sidebar.querySelector = selector => {
+sessionList.querySelector = selector => {
   assert.equal(selector, ".selected");
   return {scrollIntoView() { scrolledToCurrent = true; }};
 };
 const navigator = nodes.get("sessionNavigator");
 nodes.get("openSessionNavigator").handlers.click();
 assert.equal(navigator.open, true);
-assert.equal(navigator.children[0], sidebar);
+assert.equal(sessionList.scrollTop, 0);
 assert.equal(scrolledToCurrent, true);
 nodes.get("closeSessionNavigator").handlers.click();
 assert.equal(navigator.open, false);
-assert.equal(nodes.get("sidebarSessions").children[0], sidebar);
-assert.equal(sidebar.scrollTop, 90);
-assert.equal(sidebar.scrollLeft, 20);
-const originalRows = sidebar.children.slice();
-const sidebarReplacements = sidebar.replacements;
+const originalRows = sessionList.children.slice();
+const listReplacements = sessionList.replacements;
 context.ui.setSessions(manySessions.map(item => ({...item})));
 context.ui.renderSessions();
-assert.equal(sidebar.replacements, sidebarReplacements);
-assert(originalRows.every((row, index) => row === sidebar.children[index]), "Polling must preserve hovered row elements");
+assert.equal(sessionList.replacements, listReplacements);
+assert(originalRows.every((row, index) => row === sessionList.children[index]), "Polling must preserve hovered row elements");
 context.ui.setSessions(manySessions.map((item, index) => ({
   ...item, flags_found: index === 4 ? 1 : index === 5 ? 2 : 0, unseen_flags: index === 4 ? 1 : 0
 })));
 context.ui.renderSessions();
-assert.equal(sidebar.children[4], originalRows[4]);
-const indicators = index => sidebar.children[index].children[0].children[0].children[1].children;
+assert.equal(sessionList.children[4], originalRows[4]);
+const indicators = index => sessionList.children[index].children[0].children[0].children[1].children;
 assert.equal(indicators(4)[0].textContent, "!");
 assert.equal(indicators(4)[0].hidden, false);
 assert.equal(indicators(4)[1].textContent, "✓");
@@ -515,10 +516,10 @@ assert.equal(indicators(5)[1].hidden, false);
 assert.equal(indicators(6)[1].hidden, true);
 context.ui.setSessions(manySessions.map((item, index) => ({...item, imported: index === 4})));
 context.ui.renderSessions();
-assert.equal(sidebar.children[4].children[0].children[0].children[0].textContent, "lab-4 (upload)");
+assert.equal(sessionList.children[4].children[0].children[0].children[0].textContent, "lab-4 (upload)");
 context.ui.setSessions(manySessions.slice(1));
 context.ui.renderSessions();
-assert.equal(sidebar.children[0], originalRows[1]);
+assert.equal(sessionList.children[0], originalRows[1]);
 
 const lru = new context.ui.SessionViewCache(3, 10000);
 lru.set("a", {id: "a"}, true); lru.set("b", {id: "b"}, true); lru.set("c", {id: "c"}, true);
@@ -532,7 +533,7 @@ assert(lru.has("c"), "Selected session remains pinned");
 const bounded = new context.ui.SessionViewCache(20, 150);
 for (let index = 0; index < 50; index++) bounded.set(String(index), {value: "x".repeat(15)}, true);
 assert(bounded.bytes <= 150 && bounded.entries.size <= 20, "Cache obeys its count and size budgets");
-console.log("Large sidebar/LRU checks passed: stable rows, 150 sessions, viewed recency, pinned session, memory budget.");
+console.log("Session navigator/LRU checks passed: toolbar trigger, stable rows, 150 sessions, viewed recency, pinned session, memory budget.");
 
 // Confetti runs only on explicit dismissal and removes every particle afterward.
 const confettiLayer = nodes.get("successConfetti");
