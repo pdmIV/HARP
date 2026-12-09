@@ -14,13 +14,14 @@
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true"><img src="/favicon.svg" alt=""></div>
-        <div><strong>HARP</strong><small>COMMAND CENTER</small></div>
+        <div><strong>Harp</strong><small>COMMAND CENTER</small></div>
       </div>
 
       <div class="nav-label">WORKSPACE</div>
       <nav class="nav" aria-label="Main navigation">
         <button class="nav-item active" data-page="overview"><span class="nav-icon">⌘</span> Overview</button>
         <button class="nav-item" data-page="verbose"><span class="nav-icon">≡</span> Verbose</button>
+        <button class="nav-item" data-page="cost"><span class="nav-icon" aria-hidden="true">$</span> Cache and cost</button>
         <button class="nav-item" data-page="flags"><span class="nav-icon">⚑</span> Flags <span id="flagNavBadge" class="nav-badge hidden"></span></button>
         <button class="nav-item" data-page="artifacts"><span class="nav-icon">▣</span> Artifacts <span id="artifactNavCount" class="nav-count hidden"></span></button>
         <button class="nav-item" data-page="attack-surface"><span class="nav-icon">◇</span> Attack Surface</button>
@@ -31,8 +32,10 @@
       </nav>
 
       <div class="sidebar-divider"></div>
-      <div class="sessions-head"><span>SESSIONS</span><button id="refreshSessions" class="icon-button" title="Refresh sessions" aria-label="Refresh sessions">↻</button></div>
-      <div id="sessionList" class="session-list"><div class="empty-small">No sessions yet</div></div>
+      <div class="sessions-head"><button id="openSessionNavigator" class="sessions-trigger" type="button" aria-haspopup="dialog" aria-controls="sessionNavigator">Sessions</button><button id="refreshSessions" class="icon-button" title="Refresh sessions" aria-label="Refresh sessions">↻</button></div>
+      <div id="sidebarSessions" class="sidebar-sessions">
+        <div id="sessionList" class="session-list" role="group" aria-label="Available sessions"><div class="empty-small">No sessions yet</div></div>
+      </div>
       <div class="sidebar-bottom" aria-live="polite">
         <div class="sidebar-connection"><div class="connection-dot" id="connectionDot"></div><strong id="connectionTitle">Connecting</strong></div>
         <small id="connectionDetail">Selections for new sessions</small>
@@ -124,21 +127,6 @@
           <div class="metric-card"><div class="metric-label">OUTCOME</div><strong id="metricOutcome">—</strong><small id="metricOutcomeNote">Awaiting evidence</small></div>
         </div>
 
-        <div class="card cost-panel">
-          <div class="card-head"><div><span class="kicker">API USAGE</span><h3>Cache and cost</h3></div></div>
-          <div class="cost-summary">
-            <div class="cost-summary-item"><strong>Oracle</strong><p id="oracleApiCost" class="cost-value">No calls yet</p><p id="oracleCacheUsage" class="muted-text">No API usage recorded.</p></div>
-            <div class="cost-summary-item"><strong>Proxy</strong><p id="proxyApiCost" class="cost-value">No calls yet</p><p id="proxyCacheUsage" class="muted-text">No API usage recorded.</p></div>
-          </div>
-          <div class="cost-comparison">
-            <div class="cost-summary-item"><strong>Total cost</strong><p id="totalApiCost" class="cost-value">No calls yet</p><p class="muted-text">Oracle + proxy</p></div>
-            <div class="cost-summary-item"><strong>Oracle-only estimate</strong><p id="oracleOnlyCost" class="cost-value">Awaiting Hybrid usage</p><p class="muted-text">Same workload at oracle prices</p></div>
-            <div class="cost-summary-item"><strong>Estimated hybrid savings</strong><p id="hybridSavings" class="cost-value">Awaiting Hybrid usage</p><p id="hybridSavingsPercent" class="muted-text">Percentage unavailable</p></div>
-          </div>
-          <p id="researchStatus" class="muted-text" role="status">Research: no session selected.</p>
-          <p class="cost-note muted-text">The oracle-only comparison prices the proxy's recorded token workload at oracle rates and retains recorded oracle work. It assumes the same token counts and cache mix. Actual oracle-only usage may differ. Estimates are before account credits and complimentary tokens.</p>
-        </div>
-
         <div id="reconProgress" class="card recon-progress hidden" aria-live="polite">
           <div class="recon-progress-head"><div><span class="kicker">DETERMINISTIC RECONNAISSANCE</span><h3 id="reconProgressTitle">Preparing Kali</h3></div><strong id="reconClock">00:00:00</strong></div>
           <p id="reconStage" class="muted-text">Starting the Kali runtime.</p>
@@ -172,6 +160,26 @@
           <div class="verbose-toolbar"><div><span class="kicker">SELECTED SESSION</span><h3 id="verboseSession">No session selected</h3><p id="verboseStage" class="muted-text">Start a session to see live details.</p></div><strong id="verboseElapsed">—</strong></div>
           <div class="verbose-controls"><label for="verboseFilter">Show</label><select id="verboseFilter"><option value="all">All events</option><option value="recon">Reconnaissance</option><option value="oracle">Oracle</option><option value="local">Proxy model</option><option value="terminal">Terminal</option><option value="system">System</option></select><label class="verbose-follow"><input id="verboseFollow" type="checkbox" checked> Follow latest</label></div>
           <div id="verboseFeed" class="verbose-feed" aria-live="polite"><p class="muted-text">No session events yet.</p></div>
+        </div>
+      </section>
+
+      <section class="page" data-panel="cost">
+        <div class="page-intro">
+          <h1>Cache and cost</h1>
+          <p id="costSession">No session selected</p>
+        </div>
+        <div class="card cost-panel">
+          <div class="cost-summary">
+            <div class="cost-summary-item"><strong>Oracle</strong><p id="oracleApiCost" class="cost-value">No calls yet</p><p id="oracleCacheUsage" class="muted-text">No API usage recorded.</p></div>
+            <div class="cost-summary-item"><strong>Proxy</strong><p id="proxyApiCost" class="cost-value">No calls yet</p><p id="proxyCacheUsage" class="muted-text">No API usage recorded.</p></div>
+          </div>
+          <div class="cost-comparison">
+            <div class="cost-summary-item"><strong>Total cost</strong><p id="totalApiCost" class="cost-value">No calls yet</p><p class="muted-text">Oracle + proxy</p></div>
+            <div class="cost-summary-item"><strong>Oracle-only estimate</strong><p id="oracleOnlyCost" class="cost-value">Awaiting Hybrid usage</p><p class="muted-text">Same workload at oracle prices</p></div>
+            <div class="cost-summary-item"><strong>Estimated hybrid savings</strong><p id="hybridSavings" class="cost-value">Awaiting Hybrid usage</p><p id="hybridSavingsPercent" class="muted-text">Percentage unavailable</p></div>
+          </div>
+          <p id="researchStatus" class="muted-text" role="status">Research: no session selected.</p>
+          <p class="cost-note muted-text">The oracle-only comparison prices the proxy's recorded token workload at oracle rates and retains recorded oracle work. It assumes the same token counts and cache mix. Actual oracle-only usage may differ. Estimates are before account credits and complimentary tokens.</p>
         </div>
       </section>
 
@@ -258,6 +266,12 @@
     </main>
   </div>
 
+  <dialog id="sessionNavigator" class="session-navigator" aria-labelledby="sessionNavigatorTitle">
+    <div class="session-navigator-head">
+      <h2 id="sessionNavigatorTitle">Sessions</h2>
+      <button id="closeSessionNavigator" class="button secondary" type="button" autofocus>Close</button>
+    </div>
+  </dialog>
   <dialog id="rootDialog" class="root-dialog"><div class="dialog-icon">⚠</div><h2 id="dialogTitle">Authorize command?</h2><p id="dialogDescription"></p><pre id="dialogCommand"></pre><div class="dialog-actions"><button id="cancelRoot" class="button ghost">Cancel</button><button id="confirmRoot" class="button warning">Authorize command</button></div></dialog>
   <dialog id="successDialog" class="root-dialog success-dialog" aria-labelledby="successTitle"><div class="success-trophy" aria-hidden="true">&#127942;</div><h2 id="successTitle">Target conquered!</h2><p>Both user.txt and root.txt are verified and captured. Session complete. The timer has stopped.</p><div class="dialog-actions"><button id="closeSuccess" class="button primary">Celebrate &amp; close</button></div></dialog>
   <dialog id="dependencyDialog" class="dependency-dialog" aria-labelledby="dependencyTitle">
