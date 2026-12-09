@@ -26,7 +26,8 @@ class SnapshotTests(unittest.TestCase):
             path = Path(temp) / "harp.json"
             original = self.config()
             path.write_text(json.dumps(original))
-            ui = {**snapshots.UI_DEFAULTS, "theme": "amoled", "mode": "frontier-only", "replay_speed": "8", "animation_mode": "system"}
+            ui = {**snapshots.UI_DEFAULTS, "theme": "amoled", "glass_hue": 335, "glass_opacity": 37,
+                  "mode": "frontier-only", "replay_speed": "8", "animation_mode": "system"}
             backup = snapshots.export(path, original, ui)
             self.assertNotIn("keys", backup)
             self.assertEqual(backup["config"], original)
@@ -47,6 +48,14 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(recovery["config"], changed)
             self.assertEqual(recovery["ui"], snapshots.UI_DEFAULTS)
 
+    def test_legacy_snapshot_gets_default_glass_without_changing_mode(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp) / "harp.json"
+            backup = snapshots.export(path, self.config(), {"theme": "light"})
+            del backup["ui"]["glass_hue"], backup["ui"]["glass_opacity"]
+            ui = snapshots.preview(backup, path)["ui"]
+            self.assertEqual((ui["theme"], ui["glass_hue"], ui["glass_opacity"]), ("light", 215, 62))
+
     def test_invalid_files_never_change_configuration(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             path = Path(temp) / "harp.json"
@@ -56,6 +65,8 @@ class SnapshotTests(unittest.TestCase):
             valid = snapshots.export(path, cfg, {})
             variants = [None, {}, {**valid, "version": 2}, {**valid, "version": True},
                         {**valid, "ui": {"theme": "unknown"}}, {**valid, "ui": {"animation_mode": "unknown"}}, {**valid, "keys": {"unknown": "key"}},
+                        {**valid, "ui": {"glass_hue": 361}}, {**valid, "ui": {"glass_hue": True}},
+                        {**valid, "ui": {"glass_opacity": 19}}, {**valid, "ui": {"glass_opacity": "62"}},
                         {**valid, "keys": {"zai": "has whitespace"}}, {**valid, "created_at": "invalid"},
                         {**valid, "config": {**cfg, "max_steps": 0}},
                         {**valid, "config": {**cfg, "objective": "x" * 50000}},

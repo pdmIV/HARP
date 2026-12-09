@@ -49,7 +49,34 @@
           <button id="importSession" class="button secondary">Import session</button>
           <input id="sessionArchiveFile" class="hidden" type="file" accept=".zip,application/zip" aria-label="Choose HARP session ZIP">
           <button id="replayStart" class="button secondary" disabled>Replay saved session</button>
-          <button id="themeToggle" class="theme-toggle" aria-label="Switch theme" title="Switch theme"><span id="themeIcon" aria-hidden="true">&#9788;</span></button>
+          <details id="appearanceControls" class="appearance-controls">
+            <summary id="appearanceTrigger" class="appearance-trigger">Appearance</summary>
+            <section class="appearance-popover" aria-labelledby="appearanceHeading">
+              <div class="appearance-heading"><h2 id="appearanceHeading">Liquid glass</h2><span class="glass-sample" aria-hidden="true"></span></div>
+              <div class="appearance-modes" role="group" aria-label="Color mode">
+                <button type="button" id="appearance-light" aria-pressed="false">Light</button>
+                <button type="button" id="appearance-dark" aria-pressed="true">Dark</button>
+                <button type="button" id="appearance-amoled" aria-pressed="false">AMOLED Dark</button>
+              </div>
+              <div class="appearance-slider">
+                <div class="appearance-slider-label"><label for="glassHue">Color tint</label><output id="glassHueValue" for="glassHue">215&deg;</output></div>
+                <input id="glassHue" class="hue-slider" type="range" min="0" max="360" step="1" value="215">
+              </div>
+              <div class="tint-presets" role="group" aria-label="Tint presets">
+                <button type="button" id="tint-215" aria-label="Use ocean tint" aria-pressed="true">Ocean</button>
+                <button type="button" id="tint-270" aria-label="Use violet tint" aria-pressed="false">Violet</button>
+                <button type="button" id="tint-335" aria-label="Use rose tint" aria-pressed="false">Rose</button>
+                <button type="button" id="tint-38" aria-label="Use amber tint" aria-pressed="false">Amber</button>
+                <button type="button" id="tint-158" aria-label="Use mint tint" aria-pressed="false">Mint</button>
+              </div>
+              <div class="appearance-slider">
+                <div class="appearance-slider-label"><label for="glassOpacity">Glass opacity</label><output id="glassOpacityValue" for="glassOpacity">62%</output></div>
+                <input id="glassOpacity" type="range" min="20" max="100" step="1" value="62">
+                <div class="range-ends"><span>More transparent</span><span>More opaque</span></div>
+              </div>
+              <div class="appearance-footer"><span>Saved in this browser</span><button type="button" id="resetGlass" class="button secondary">Reset glass</button></div>
+            </section>
+          </details>
         </div>
       </header>
 

@@ -6,9 +6,10 @@ const vm = require("node:vm");
 function element() {
   return {
     value: "", textContent: "", dataset: {}, children: [], handlers: {}, open: false, opens: 0,
+    attributes: {}, style: {setProperty(name, value) { this[name] = value; }},
     classList: {add() {}, remove() {}, toggle() {}},
     addEventListener(name, fn) { this.handlers[name] = fn; },
-    setAttribute() {}, append(...nodes) { this.children.push(...nodes); },
+    setAttribute(name, value) { this.attributes[name] = value; }, append(...nodes) { this.children.push(...nodes); },
     insertBefore(node, before) {
       const old = this.children.indexOf(node); if (old >= 0) this.children.splice(old, 1);
       const index = before ? this.children.indexOf(before) : this.children.length;
@@ -24,6 +25,7 @@ const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(x => [x[1], elem
 const liveIndicator = element();
 const document = {
   getElementById(id) { assert(nodes.has(id), `Missing HTML element: ${id}`); return nodes.get(id); },
+  addEventListener() {},
   documentElement: element(), querySelectorAll: () => [], querySelector: selector => selector === ".live-indicator" ? liveIndicator : element(),
   createElement: element, createTextNode: text => ({textContent: text})
 };
@@ -32,7 +34,8 @@ const source = fs.readFileSync("web/app.js", "utf8").replace(
   "globalThis.ui = {interfaceSettings, applyInterfaceSettings, previewSettingsFile, restoreSettings, exportSettings, clearSnapshotPreview, renderArtifacts, SessionViewCache, sessionCache, prefetchRecentSessions, renderSessions, renderStartStop, switchSession, cacheCompletedSession, poll, renderDependencies, fillConfig, configPayload, renderSelections, renderSummary, renderElapsed, appendEvents, renderVerbose, renderReplay, seekReplay, tickReplay, post, setStartPending(value) { startPending = value; }, setSessions(value) { sessions = value; }, setReplay(value) { replay = value; }, setSelected(value) { selected = value; }};"
 );
 assert(source.includes("globalThis.ui"), "Could not isolate UI rendering from network startup");
-const storage = {getItem: () => null, setItem() {}};
+const saved = new Map();
+const storage = {getItem: key => saved.get(key) ?? null, setItem(key, value) { saved.set(key, value); }};
 const context = {document, localStorage: storage, sessionStorage: storage,
   Option: function(text, value) { return {...element(), textContent: text, value}; },
   URL,
@@ -41,6 +44,23 @@ const context = {document, localStorage: storage, sessionStorage: storage,
   matchMedia: () => ({matches: false, addEventListener() {}})};
 vm.createContext(context);
 vm.runInContext(source, context);
+assert.equal(document.documentElement.dataset.theme, "dark");
+nodes.get("appearance-amoled").handlers.click();
+nodes.get("tint-335").handlers.click();
+nodes.get("glassOpacity").handlers.input({target: {value: "37"}});
+assert.equal(document.documentElement.style["--tint-hue"], 335);
+assert.equal(document.documentElement.style["--glass-opacity"], .37);
+assert.equal(nodes.get("tint-335").attributes["aria-pressed"], "true");
+assert.equal(nodes.get("glassOpacityValue").textContent, "37%");
+assert.equal(JSON.parse(saved.get("harpUiSettings")).glass_opacity, 37);
+nodes.get("glassHue").handlers.input({target: {value: "179"}});
+assert.equal(nodes.get("tint-335").attributes["aria-pressed"], "false");
+assert.equal(nodes.get("glassHueValue").textContent, "179\u00b0");
+nodes.get("resetGlass").handlers.click();
+assert.equal(document.documentElement.dataset.theme, "amoled");
+assert.equal(document.documentElement.style["--tint-hue"], 215);
+assert.equal(document.documentElement.style["--glass-opacity"], .62);
+saved.clear();
 nodes.get("artifactFilter").value = "all";
 const state = {
   id: "test", summary: {status: "active", success: "unknown", mode: "hybrid"},

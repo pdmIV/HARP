@@ -14,8 +14,8 @@ FORMAT = "harp-settings"
 VERSION = 1
 MAX_BYTES = 48 * 1024
 KEY_FILES = {"openai": "openai.key", "zai": "zai.key", "nvidia_nim": "nvidia.key", "unsloth": "unsloth.key"}
-UI_DEFAULTS = {"theme": "light", "mode": "hybrid", "replay_speed": "1", "replay_skip_idle": True,
-               "fresh_recon": False, "api_key_provider": "openai", "animation_mode": "on"}
+UI_DEFAULTS = {"theme": "dark", "glass_hue": 215, "glass_opacity": 62, "mode": "hybrid", "replay_speed": "1",
+               "replay_skip_idle": True, "fresh_recon": False, "api_key_provider": "openai", "animation_mode": "on"}
 
 
 def ui_settings(value):
@@ -29,6 +29,9 @@ def ui_settings(value):
             raise ValueError("Invalid interface setting: " + name)
     if any(type(result[k]) is not bool for k in ("replay_skip_idle", "fresh_recon")):
         raise ValueError("Interface checkbox settings must be booleans")
+    for name, minimum, maximum in (("glass_hue", 0, 360), ("glass_opacity", 20, 100)):
+        if type(result[name]) is not int or not minimum <= result[name] <= maximum:
+            raise ValueError("Invalid interface setting: " + name)
     return result
 
 

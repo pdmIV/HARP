@@ -233,37 +233,53 @@
   }
 
   const themes = ["light", "dark", "amoled"];
-  const themeLabels = { light: "Light", dark: "Dark", amoled: "AMOLED Dark" };
-  const themeIcons = { light: "\u2600", dark: "\u263e", amoled: "\u25cf" };
-  const savedTheme = localStorage.getItem("harpTheme");
-  const preferredTheme = themes.includes(savedTheme) ? savedTheme : (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const tintPresets = [215, 270, 335, 38, 158];
+  const defaultGlass = {glass_hue: 215, glass_opacity: 62};
+  let appearance = {theme: "dark", ...defaultGlass};
 
-  function applyTheme(theme) {
-    document.documentElement.dataset.theme = theme;
-    $("themeIcon").textContent = themeIcons[theme];
-    const next = themes[(themes.indexOf(theme) + 1) % themes.length];
-    const label = `${themeLabels[theme]} theme. Switch to ${themeLabels[next]}`;
-    $("themeToggle").title = label;
-    $("themeToggle").setAttribute("aria-label", label);
+  function applyAppearance(changes) {
+    const {theme, glass_hue: hue, glass_opacity: opacity} = {...appearance, ...changes};
+    appearance = {
+      theme: themes.includes(theme) ? theme : appearance.theme,
+      glass_hue: Number.isInteger(hue) && hue >= 0 && hue <= 360 ? hue : defaultGlass.glass_hue,
+      glass_opacity: Number.isInteger(opacity) && opacity >= 20 && opacity <= 100 ? opacity : defaultGlass.glass_opacity
+    };
+    const root = document.documentElement;
+    root.dataset.theme = appearance.theme;
+    root.style.setProperty("--tint-hue", appearance.glass_hue);
+    root.style.setProperty("--glass-opacity", appearance.glass_opacity / 100);
+    $("glassHue").value = String(appearance.glass_hue);
+    $("glassHueValue").textContent = `${appearance.glass_hue}\u00b0`;
+    $("glassOpacity").value = String(appearance.glass_opacity);
+    $("glassOpacityValue").textContent = `${appearance.glass_opacity}%`;
+    for (const mode of themes) $(`appearance-${mode}`).setAttribute("aria-pressed", String(mode === appearance.theme));
+    for (const tint of tintPresets) $(`tint-${tint}`).setAttribute("aria-pressed", String(tint === appearance.glass_hue));
   }
 
-  applyTheme(preferredTheme);
+  let storedAppearance = {};
+  try {
+    storedAppearance.theme = localStorage.getItem("harpTheme");
+    Object.assign(storedAppearance, JSON.parse(localStorage.getItem("harpUiSettings") || "null"));
+  } catch {}
+  applyAppearance(storedAppearance);
 
   function interfaceSettings() {
-    return {theme: document.documentElement.dataset.theme, mode: $("modeSelect").value || "hybrid",
+    return {...appearance, mode: $("modeSelect").value || "hybrid",
       animation_mode: animationMode,
       replay_speed: $("replaySpeed").value || "1", replay_skip_idle: !!$("replaySkipIdle").checked,
       fresh_recon: !!$("freshRecon").checked, api_key_provider: $("apiKeyProvider").value || "openai"};
   }
 
   function rememberInterfaceSettings() {
-    localStorage.setItem("harpUiSettings", JSON.stringify(interfaceSettings()));
-    localStorage.setItem("harpTheme", document.documentElement.dataset.theme);
+    try {
+      localStorage.setItem("harpUiSettings", JSON.stringify(interfaceSettings()));
+      localStorage.setItem("harpTheme", appearance.theme);
+    } catch {}
   }
 
   function applyInterfaceSettings(value) {
     if (!value || typeof value !== "object") return;
-    if (themes.includes(value.theme)) applyTheme(value.theme);
+    applyAppearance({theme: value.theme, glass_hue: value.glass_hue, glass_opacity: value.glass_opacity});
     if (["on", "system", "off"].includes(value.animation_mode)) animationMode = value.animation_mode;
     if (["hybrid", "local-only", "frontier-only"].includes(value.mode)) $("modeSelect").value = value.mode;
     if (["1", "2", "4", "8", "16", "32"].includes(value.replay_speed)) $("replaySpeed").value = value.replay_speed;
@@ -1477,11 +1493,25 @@
   $("openVerbose").addEventListener("click", () => showPage("verbose"));
   $("verboseFilter").addEventListener("change", renderVerbose);
   $("verboseFollow").addEventListener("change", () => { if ($("verboseFollow").checked) $("verboseFeed").scrollTop = $("verboseFeed").scrollHeight; });
-  $("themeToggle").addEventListener("click", () => {
-    const next = themes[(themes.indexOf(document.documentElement.dataset.theme) + 1) % themes.length];
-    applyTheme(next);
-    localStorage.setItem("harpTheme", next);
+  function changeAppearance(changes) {
+    applyAppearance(changes);
     rememberInterfaceSettings();
+  }
+
+  for (const theme of themes) $(`appearance-${theme}`).addEventListener("click", () => changeAppearance({theme}));
+  for (const hue of tintPresets) $(`tint-${hue}`).addEventListener("click", () => changeAppearance({glass_hue: hue}));
+  $("glassHue").addEventListener("input", event => changeAppearance({glass_hue: Number(event.target.value)}));
+  $("glassOpacity").addEventListener("input", event => changeAppearance({glass_opacity: Number(event.target.value)}));
+  $("resetGlass").addEventListener("click", () => changeAppearance(defaultGlass));
+  const appearanceControls = $("appearanceControls");
+  document.addEventListener("pointerdown", event => {
+    if (appearanceControls.open && !appearanceControls.contains(event.target)) appearanceControls.open = false;
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && appearanceControls.open && !document.querySelector("dialog[open]")) {
+      appearanceControls.open = false;
+      $("appearanceTrigger").focus();
+    }
   });
   $("animationMode").addEventListener("change", () => {
     animationMode = $("animationMode").value;
