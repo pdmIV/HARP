@@ -470,7 +470,7 @@
     currentPage = name;
     document.querySelectorAll(".page").forEach(page => page.classList.toggle("active", page.dataset.panel === name));
     document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.page === name));
-    $("pageCrumb").textContent = ({overview: "Overview", verbose: "Verbose", flags: "Flags", artifacts: "Artifacts", "attack-surface": "Attack Surface", model: "Proxy model", oracle: "Oracle model", keys: "API Keys", settings: "Configuration"})[name];
+    $("pageCrumb").textContent = ({overview: "Overview", verbose: "Verbose", cost: "Cache and cost", flags: "Flags", artifacts: "Artifacts", "attack-surface": "Attack Surface", model: "Proxy model", oracle: "Oracle model", keys: "API Keys", settings: "Configuration"})[name];
     if (name === "verbose") renderVerbose();
     if (name === "flags") acknowledgeFlags();
     if (name === "artifacts") renderArtifacts(true);
@@ -496,16 +496,33 @@
       if (!record) {
         const row = el("div", "session-row"), button = el("button", "session-item"), top = el("div", "session-top");
         button.type = "button";
-        const target = el("span"), marker = el("span", "session-mini-alert"), sub = el("div", "session-sub");
-        top.append(target, marker); button.append(top, sub); row.append(button);
-        button.addEventListener("click", () => switchSession(session.id));
-        record = {row, button, target, marker, sub, remove: null};
+        const target = el("span", "session-target"), indicators = el("span", "session-indicators");
+        const attention = el("span", "session-mini-alert", "!"), check = el("span", "session-flag-check", "✓");
+        const sub = el("div", "session-sub");
+        attention.setAttribute("role", "img");
+        check.setAttribute("role", "img");
+        indicators.append(attention, check); top.append(target, indicators); button.append(top, sub); row.append(button);
+        button.addEventListener("click", () => {
+          if ($("sessionNavigator").open) $("sessionNavigator").close();
+          switchSession(session.id);
+        });
+        record = {row, button, target, attention, check, sub, remove: null};
         sessionRows.set(session.id, record);
       }
-      record.row.classList.toggle("selected", session.id === selectedId);
+      const current = session.id === selectedId;
+      record.row.classList.toggle("selected", current);
+      record.button.setAttribute("aria-current", String(current));
       text(record.target, session.target + (session.imported ? " (upload)" : ""));
-      const marker = session.pending_approval ? "!" : session.unseen_flags ? "!" : session.flags_found ? "\u2713" : "";
-      text(record.marker, marker);
+      const attention = session.pending_approval ? "Approval pending" : session.unseen_flags ? "New flags" : "";
+      record.attention.hidden = !attention;
+      record.attention.title = attention;
+      record.attention.setAttribute("aria-label", attention);
+      const flagCount = session.flags_found || 0;
+      const flagLabel = `${flagCount} of 2 flags captured`;
+      record.check.hidden = flagCount === 0;
+      record.check.dataset.flags = String(flagCount);
+      record.check.title = flagLabel;
+      record.check.setAttribute("aria-label", flagLabel);
       text(record.sub, `${session.mode} \u00b7 ${session.status} \u00b7 ${session.id.slice(9,15)}`);
       if (session.status === "finished" && !record.remove) {
         const remove = el("button", "session-delete", "x");
@@ -969,6 +986,7 @@
   function renderSummary() {
     if (!selected) {
       $("sessionHeading").textContent = startPending ? "Preparing new session" : "No session selected";
+      $("costSession").textContent = $("sessionHeading").textContent;
       $("sessionState").textContent = startPending ? "STARTING" : "IDLE";
       $("sessionState").className = "status-pill muted";
       $("metricTools").textContent = "0";
@@ -994,6 +1012,7 @@
     }
     const sum = selected.summary;
     $("sessionHeading").textContent = `${sum.target} · ${sum.mode}`;
+    $("costSession").textContent = `${$("sessionHeading").textContent}${replay ? " · Recorded replay" : ""}`;
     $("sessionState").className = "status-pill" + (["active", "recon"].includes(sum.status) ? "" : " muted");
     $("sessionState").textContent = replay ? "RECORDED REPLAY" :
       sum.termination_reason === "host_interrupted" ? "INTERRUPTED" : sum.status.toUpperCase();
@@ -1495,6 +1514,28 @@
   $("importSession").addEventListener("click", () => $("sessionArchiveFile").click());
   $("sessionArchiveFile").addEventListener("change", () => importSessionArchive($("sessionArchiveFile").files[0]));
   $("refreshSessions").addEventListener("click", poll);
+  const sessionNavigator = $("sessionNavigator");
+  const sessionList = $("sessionList");
+  let sidebarSessionScroll = {top: 0, left: 0};
+  $("openSessionNavigator").addEventListener("click", () => {
+    if (sessionNavigator.open) return;
+    sidebarSessionScroll = {top: sessionList.scrollTop, left: sessionList.scrollLeft};
+    sessionNavigator.append(sessionList);
+    sessionNavigator.showModal();
+    sessionList.scrollTop = 0;
+    sessionList.scrollLeft = 0;
+    sessionList.querySelector(".selected")?.scrollIntoView({block: "nearest"});
+  });
+  $("closeSessionNavigator").addEventListener("click", () => sessionNavigator.close());
+  sessionNavigator.addEventListener("click", event => {
+    if (event.target === sessionNavigator) sessionNavigator.close();
+  });
+  sessionNavigator.addEventListener("close", () => {
+    if (sessionNavigator.open) return;
+    $("sidebarSessions").append(sessionList);
+    sessionList.scrollTop = sidebarSessionScroll.top;
+    sessionList.scrollLeft = sidebarSessionScroll.left;
+  });
   for (const id of ["modeSelect", "replaySpeed", "replaySkipIdle", "freshRecon", "apiKeyProvider"]) $(id).addEventListener("change", rememberInterfaceSettings);
   $("snapshotExport").addEventListener("click", exportSettings);
   $("snapshotFile").addEventListener("change", () => previewSettingsFile($("snapshotFile").files?.[0]));

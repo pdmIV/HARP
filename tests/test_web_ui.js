@@ -17,7 +17,8 @@ function element() {
     },
     removeChild(node) { this.children.splice(this.children.indexOf(node), 1); },
     replaceChildren(...nodes) { this.replacements = (this.replacements || 0) + 1; this.children = nodes; },
-    showModal() { this.open = true; this.opens++; }, close() { this.open = false; }
+    showModal() { this.open = true; this.opens++; },
+    close() { if (this.open) { this.open = false; this.handlers.close?.(); } }
   };
 }
 const html = fs.readFileSync("web/index.html", "utf8");
@@ -476,16 +477,42 @@ context.ui.setSessions(manySessions);
 context.ui.renderSessions();
 const sidebar = nodes.get("sessionList");
 assert.equal(sidebar.children.length, 150);
+sidebar.scrollTop = 90;
+sidebar.scrollLeft = 20;
+let scrolledToCurrent = false;
+sidebar.querySelector = selector => {
+  assert.equal(selector, ".selected");
+  return {scrollIntoView() { scrolledToCurrent = true; }};
+};
+const navigator = nodes.get("sessionNavigator");
+nodes.get("openSessionNavigator").handlers.click();
+assert.equal(navigator.open, true);
+assert.equal(navigator.children[0], sidebar);
+assert.equal(scrolledToCurrent, true);
+nodes.get("closeSessionNavigator").handlers.click();
+assert.equal(navigator.open, false);
+assert.equal(nodes.get("sidebarSessions").children[0], sidebar);
+assert.equal(sidebar.scrollTop, 90);
+assert.equal(sidebar.scrollLeft, 20);
 const originalRows = sidebar.children.slice();
 const sidebarReplacements = sidebar.replacements;
 context.ui.setSessions(manySessions.map(item => ({...item})));
 context.ui.renderSessions();
 assert.equal(sidebar.replacements, sidebarReplacements);
 assert(originalRows.every((row, index) => row === sidebar.children[index]), "Polling must preserve hovered row elements");
-context.ui.setSessions(manySessions.map((item, index) => ({...item, unseen_flags: index === 4 ? 1 : 0})));
+context.ui.setSessions(manySessions.map((item, index) => ({
+  ...item, flags_found: index === 4 ? 1 : index === 5 ? 2 : 0, unseen_flags: index === 4 ? 1 : 0
+})));
 context.ui.renderSessions();
 assert.equal(sidebar.children[4], originalRows[4]);
-assert.equal(sidebar.children[4].children[0].children[0].children[1].textContent, "!");
+const indicators = index => sidebar.children[index].children[0].children[0].children[1].children;
+assert.equal(indicators(4)[0].textContent, "!");
+assert.equal(indicators(4)[0].hidden, false);
+assert.equal(indicators(4)[1].textContent, "✓");
+assert.equal(indicators(4)[1].dataset.flags, "1");
+assert.equal(indicators(5)[1].dataset.flags, "2");
+assert.equal(indicators(5)[1].hidden, false);
+assert.equal(indicators(6)[1].hidden, true);
 context.ui.setSessions(manySessions.map((item, index) => ({...item, imported: index === 4})));
 context.ui.renderSessions();
 assert.equal(sidebar.children[4].children[0].children[0].children[0].textContent, "lab-4 (upload)");
