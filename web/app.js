@@ -68,7 +68,7 @@
   let seenPending = false;
   let toastTimer;
   let reviewDialogShownId = "";
-  let pendingVpnRootProfile = "";
+  let pendingVpnRootApproval = null;
   let dependencies = null;
   let dependencyPending = false;
   const celebratedSessions = new Set();
@@ -1655,16 +1655,26 @@
       toast("OpenVPN profile stored in Kali WSL");
     } catch (error) { toast(error.message, true); }
   });
+  function showVpnRootApproval(result) {
+    const dialog = $("vpnRootDialog");
+    pendingVpnRootApproval = {profile: result.profile, command: result.command};
+    $("vpnRootCommand").textContent = result.command;
+    if (dialog.open) {
+      $("vpnRootTitle").textContent = "Try OpenVPN by its full path?";
+      $("vpnStatus").textContent = "WSL could not find OpenVPN by name. Review the fallback command.";
+    } else {
+      $("vpnRootTitle").textContent = "Start VPN as WSL root?";
+      $("vpnStatus").textContent = "Kali sudo needs a password. Review the WSL root command to continue without entering one.";
+      dialog.showModal();
+    }
+  }
   $("connectVpn").addEventListener("click", async () => {
     try {
       await saveConfig(false);
       $("vpnStatus").textContent = "Connecting to HTB from Kali WSL…";
       const result = await post("/api/vpn/connect");
       if (result.approval_required) {
-        pendingVpnRootProfile = result.profile;
-        $("vpnRootCommand").textContent = result.command;
-        $("vpnStatus").textContent = "Kali sudo needs a password. Review the WSL root command to continue without entering one.";
-        $("vpnRootDialog").showModal();
+        showVpnRootApproval(result);
         return;
       }
       $("vpnStatus").textContent = result.detected_ip ? `Kali tun0: ${result.detected_ip}` : result.detail;
@@ -1679,18 +1689,24 @@
     } catch (error) { $("vpnStatus").textContent = error.message; toast(error.message, true); }
   });
   $("cancelVpnRoot").addEventListener("click", () => {
-    pendingVpnRootProfile = "";
+    pendingVpnRootApproval = null;
     $("vpnRootDialog").close();
     $("vpnStatus").textContent = "VPN connection cancelled; tun0 has not been started by HARP.";
   });
   $("approveVpnRoot").addEventListener("click", async () => {
-    if (!pendingVpnRootProfile) return;
+    const approval = pendingVpnRootApproval;
+    if (!approval) return;
     $("approveVpnRoot").disabled = true;
     try {
-      const result = await post("/api/vpn/connect", {root_approved: true,
-        profile: pendingVpnRootProfile});
+      const result = await post("/api/vpn/connect", {root_approved: true, ...approval});
+      if (result.approval_required) {
+        if ($("vpnRootDialog").open && pendingVpnRootApproval === approval) {
+          showVpnRootApproval(result);
+        }
+        return;
+      }
       $("vpnRootDialog").close();
-      pendingVpnRootProfile = "";
+      pendingVpnRootApproval = null;
       $("vpnStatus").textContent = result.detected_ip ? `Kali tun0: ${result.detected_ip}` : result.detail;
       toast("Kali WSL VPN connected");
     } catch (error) { $("vpnStatus").textContent = error.message; toast(error.message, true); }

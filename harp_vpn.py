@@ -29,7 +29,7 @@ _WRITE_PROFILE = (
 
 class VpnRootApprovalRequired(RuntimeError):
     def __init__(self, command: str):
-        super().__init__("Kali sudo cannot run noninteractively. Review the OpenVPN command to start it as WSL root without entering a password.")
+        super().__init__("Review the OpenVPN command to start it as WSL root.")
         self.command = command
 
 
@@ -128,7 +128,7 @@ def status(cfg: dict) -> dict:
                       "No unique IPv4 address was found on Kali WSL tun0"}
 
 
-def connect(cfg: dict, *, root_approved: bool = False) -> dict:
+def connect(cfg: dict, *, approved_command: str | None = None) -> dict:
     """Start only the selected managed profile after a user-initiated action."""
     if cfg.get("htb_vpn_location") != "wsl":
         raise ValueError("Select Kali WSL as the VPN location")
@@ -145,20 +145,32 @@ def connect(cfg: dict, *, root_approved: bool = False) -> dict:
     if (profile_hash.returncode or
             not profile_hash.stdout.decode("ascii", "replace").startswith(digest)):
         raise RuntimeError("The stored OpenVPN profile is missing or changed; select and store it again")
-    command = ("openvpn", "--config", path, "--daemon", "--log", log_path)
-    if not root_approved:
+    arguments = ("--config", path, "--daemon", "--log", log_path)
+    command = ("openvpn", *arguments)
+    fallback = ("/usr/sbin/openvpn", *arguments)
+    if approved_command is None:
         sudo_check = _wsl(cfg, "sudo", "-n", "-v", timeout=10)
         if sudo_check.returncode:
             raise VpnRootApprovalRequired(" ".join(command))
-    if root_approved:
-        result = _wsl(cfg, *command, as_root=True, timeout=25)
-    else:
         result = _wsl(cfg, "sudo", "-n", "--", *command, timeout=25)
+        if result.returncode and b"sudo: openvpn: command not found" in result.stderr.lower():
+            command = fallback
+            result = _wsl(cfg, "sudo", "-n", "--", *command, timeout=25)
+    else:
+        if approved_command == " ".join(fallback):
+            command = fallback
+        elif approved_command != " ".join(command):
+            raise ValueError("The approved OpenVPN command changed; review the command again")
+        result = _wsl(cfg, *command, as_root=True, timeout=25)
+        if (result.returncode and command != fallback
+                and b"execvpe(openvpn) failed: no such file or directory" in result.stderr.lower()):
+            raise VpnRootApprovalRequired(" ".join(fallback))
     if result.returncode:
-        detail = result.stderr.decode("utf-8", "replace").lower()
-        if not root_approved and ("password is required" in detail or "a terminal is required" in detail):
+        stderr = result.stderr.decode("utf-8", "replace")
+        detail = stderr.lower()
+        if approved_command is None and ("password is required" in detail or "a terminal is required" in detail):
             raise VpnRootApprovalRequired(" ".join(command))
-        diagnostic = next((line.strip() for line in result.stderr.decode("utf-8", "replace").splitlines()
+        diagnostic = next((line.strip() for line in stderr.splitlines()
                            if any(term in line.lower() for term in ("error", "fail", "denied", "not found"))), "")
         diagnostic = re.sub(r"[\x00-\x1f\x7f]", " ", diagnostic)[:240]
         reason = f" {diagnostic}" if diagnostic else f" Exit code {result.returncode}."
