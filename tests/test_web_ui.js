@@ -32,7 +32,7 @@ const document = {
 };
 const source = fs.readFileSync("web/app.js", "utf8").replace(
   /  poll\(\);\s+setInterval\(poll, 1300\);\s+setInterval\(renderElapsed, 1000\);/,
-  "globalThis.ui = {interfaceSettings, applyInterfaceSettings, previewSettingsFile, restoreSettings, exportSettings, clearSnapshotPreview, renderArtifacts, SessionViewCache, sessionCache, prefetchRecentSessions, renderSessions, renderStartStop, switchSession, cacheCompletedSession, poll, renderDependencies, fillConfig, configPayload, renderSelections, renderSummary, renderElapsed, appendEvents, renderVerbose, renderReplay, seekReplay, tickReplay, post, setStartPending(value) { startPending = value; }, setSessions(value) { sessions = value; }, setReplay(value) { replay = value; }, setSelected(value) { selected = value; }};"
+  "globalThis.ui = {interfaceSettings, applyInterfaceSettings, previewSettingsFile, restoreSettings, exportSettings, clearSnapshotPreview, renderArtifacts, SessionViewCache, sessionCache, prefetchRecentSessions, renderSessions, renderStartStop, switchSession, cacheCompletedSession, poll, renderDependencies, fillConfig, configPayload, renderVpnProfile, renderSelections, renderSummary, renderElapsed, appendEvents, renderVerbose, renderReplay, seekReplay, tickReplay, post, setStartPending(value) { startPending = value; }, setSessions(value) { sessions = value; }, setReplay(value) { replay = value; }, setSelected(value) { selected = value; }};"
 );
 assert(source.includes("globalThis.ui"), "Could not isolate UI rendering from network startup");
 const saved = new Map();
@@ -127,11 +127,17 @@ assert.equal(nodes.get("networkPolicy").disabled, false);
 assert.match(html, /option value="native">Native Kali Linux/);
 assert.match(html, /id="htbVpnIp"/);
 assert.match(html, /id="ovpnFile"/);
+assert.match(html, /class="vpn-file-card"/);
+assert.match(html, /id="vpnRootDialog"/);
 nodes.get("runtimeSelect").value = "wsl";
 nodes.get("runtimeSelect").handlers.change();
 nodes.get("htbVpnLocation").value = "wsl";
 nodes.get("htbVpnLocation").handlers.change();
 nodes.get("ovpnPath").value = "/home/kali/.local/share/harp/vpn/htb-0123456789abcdef01234567.ovpn";
+nodes.get("ovpnFile").files = [{name: "htb-profile.ovpn"}];
+context.ui.renderVpnProfile();
+assert.equal(nodes.get("ovpnFileName").textContent, "htb-profile.ovpn");
+assert.equal(nodes.get("ovpnStoredName").textContent, "Ready in Kali WSL");
 assert.equal(context.ui.configPayload().htb_vpn_location, "wsl");
 assert.equal(context.ui.configPayload().htb_ovpn_path, nodes.get("ovpnPath").value);
 nodes.get("ovpnPath").value = "";

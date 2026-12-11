@@ -27,6 +27,12 @@ _WRITE_PROFILE = (
 )
 
 
+class VpnRootApprovalRequired(RuntimeError):
+    def __init__(self, command: str):
+        super().__init__("Kali requires a sudo password. Approve the displayed OpenVPN command to start it as WSL root.")
+        self.command = command
+
+
 def _identity(cfg: dict) -> tuple[str, str]:
     if cfg.get("runtime") != "wsl":
         raise ValueError("The managed VPN profile requires the Kali WSL runtime")
@@ -39,12 +45,12 @@ def _identity(cfg: dict) -> tuple[str, str]:
 
 
 def _wsl(cfg: dict, *args: str, input_bytes: bytes | None = None,
-         timeout: int = 20) -> subprocess.CompletedProcess:
+         timeout: int = 20, as_root: bool = False) -> subprocess.CompletedProcess:
     distro, user = _identity(cfg)
     if os.name != "nt":
         raise RuntimeError("Kali WSL VPN control is available only when HARP runs on Windows")
     try:
-        return subprocess.run(["wsl.exe", "--distribution", distro, "--user", user,
+        return subprocess.run(["wsl.exe", "--distribution", distro, "--user", "root" if as_root else user,
                                "--exec", *args], input=input_bytes,
                               capture_output=True, timeout=timeout)
     except (FileNotFoundError, subprocess.TimeoutExpired) as error:
@@ -122,8 +128,8 @@ def status(cfg: dict) -> dict:
                       "No unique IPv4 address was found on Kali WSL tun0"}
 
 
-def connect(cfg: dict) -> dict:
-    """Start only the selected managed profile; sudo must be noninteractive."""
+def connect(cfg: dict, *, root_approved: bool = False) -> dict:
+    """Start only the selected managed profile after a user-initiated action."""
     if cfg.get("htb_vpn_location") != "wsl":
         raise ValueError("Select Kali WSL as the VPN location")
     validate_profile_ref(cfg)
@@ -135,12 +141,21 @@ def connect(cfg: dict) -> dict:
         return current
     digest = path.rsplit("htb-", 1)[-1].removesuffix(".ovpn")
     log_path = f"/run/harp-htb-vpn-{digest}.log"
-    result = _wsl(cfg, "sudo", "-n", "--", "openvpn", "--config", path,
-                  "--daemon", "--log", log_path, timeout=25)
+    profile_hash = _wsl(cfg, "sha256sum", path, timeout=10)
+    if (profile_hash.returncode or
+            not profile_hash.stdout.decode("ascii", "replace").startswith(digest)):
+        raise RuntimeError("The stored OpenVPN profile is missing or changed; select and store it again")
+    command = ("openvpn", "--config", path, "--daemon", "--log", log_path)
+    if root_approved:
+        result = _wsl(cfg, *command, as_root=True, timeout=25)
+    else:
+        result = _wsl(cfg, "sudo", "-n", "--", *command, timeout=25)
     if result.returncode:
-        raise RuntimeError("OpenVPN did not start in Kali WSL. Check that openvpn is installed and "
-                           "noninteractive sudo is available, or start the selected profile "
-                           "manually with sudo inside Kali. See " + log_path + " for its log.")
+        detail = result.stderr.decode("utf-8", "replace").lower()
+        if not root_approved and ("password is required" in detail or "a terminal is required" in detail):
+            raise VpnRootApprovalRequired(" ".join(command))
+        raise RuntimeError("OpenVPN exited before tun0 was ready. Check that the profile and OpenVPN "
+                           "are valid; inspect the Kali log at " + log_path)
     for _ in range(15):
         current = status(cfg)
         if current["connected"]:
@@ -156,7 +171,11 @@ def session_config(cfg: dict) -> dict:
     result["htb_vpn_location"] = location
     if cfg.get("runtime") == "wsl" and location == "wsl":
         if cfg.get("htb_ovpn_path"):
-            connect(cfg)
+            try:
+                connect(cfg)
+            except VpnRootApprovalRequired as error:
+                raise RuntimeError("Connect VPN in Configuration and approve the exact WSL root command "
+                                   "before starting a session") from error
         found = status(cfg)["detected_ip"]
         result["htb_vpn_ip"] = found or cfg.get("htb_vpn_ip", "")
         result["htb_vpn_ip_source"] = "wsl_tun0" if found else "manual_wsl" if result["htb_vpn_ip"] else "unavailable"

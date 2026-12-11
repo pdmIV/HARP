@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -44,14 +45,53 @@ class WslVpnTests(unittest.TestCase):
 
     def test_connect_uses_selected_profile_and_noninteractive_sudo(self):
         path = "/home/kali/.local/share/harp/vpn/htb-0123456789abcdef01234567.ovpn"
+        digest = b"0123456789abcdef01234567" + b"0" * 40
         with patch.object(harp_vpn, "status", side_effect=[
                 {"connected": False, "detected_ip": ""},
                 {"connected": True, "detected_ip": "10.10.14.42"}]), \
-             patch.object(harp_vpn, "_wsl", return_value=subprocess.CompletedProcess([], 0, b"", b"")) as run:
+             patch.object(harp_vpn, "_wsl", side_effect=[
+                 subprocess.CompletedProcess([], 0, digest + b"  profile\n", b""),
+                 subprocess.CompletedProcess([], 0, b"", b"")]) as run:
             result = harp_vpn.connect(config(htb_ovpn_path=path))
         self.assertEqual(result["detected_ip"], "10.10.14.42")
+        self.assertEqual(run.call_args_list[0].args[1:3], ("sha256sum", path))
         self.assertEqual(run.call_args.args[1:6], ("sudo", "-n", "--", "openvpn", "--config"))
         self.assertEqual(run.call_args.args[6], path)
+
+    def test_password_required_requests_exact_root_approval(self):
+        path = "/home/kali/.local/share/harp/vpn/htb-0123456789abcdef01234567.ovpn"
+        digest = b"0123456789abcdef01234567" + b"0" * 40
+        with patch.object(harp_vpn, "status", return_value={"connected": False, "detected_ip": ""}), \
+             patch.object(harp_vpn, "_wsl", side_effect=[
+                 subprocess.CompletedProcess([], 0, digest + b"  profile\n", b""),
+                 subprocess.CompletedProcess([], 1, b"", b"sudo: a password is required")]):
+            with self.assertRaises(harp_vpn.VpnRootApprovalRequired) as error:
+                harp_vpn.connect(config(htb_ovpn_path=path))
+        self.assertIn(path, error.exception.command)
+        self.assertTrue(error.exception.command.startswith("openvpn --config "))
+
+    def test_approved_connection_runs_exact_command_as_wsl_root(self):
+        path = "/home/kali/.local/share/harp/vpn/htb-0123456789abcdef01234567.ovpn"
+        digest = b"0123456789abcdef01234567" + b"0" * 40
+        with patch.object(harp_vpn, "status", side_effect=[
+                {"connected": False, "detected_ip": ""},
+                {"connected": True, "detected_ip": "10.10.14.42"}]), \
+             patch.object(harp_vpn, "_wsl", side_effect=[
+                 subprocess.CompletedProcess([], 0, digest + b"  profile\n", b""),
+                 subprocess.CompletedProcess([], 0, b"", b"")]) as run:
+            result = harp_vpn.connect(config(htb_ovpn_path=path), root_approved=True)
+        self.assertEqual(result["detected_ip"], "10.10.14.42")
+        self.assertEqual(run.call_args.args[1:4], ("openvpn", "--config", path))
+        self.assertTrue(run.call_args.kwargs["as_root"])
+
+    def test_changed_profile_is_rejected_before_root_execution(self):
+        path = "/home/kali/.local/share/harp/vpn/htb-0123456789abcdef01234567.ovpn"
+        with patch.object(harp_vpn, "status", return_value={"connected": False}), \
+             patch.object(harp_vpn, "_wsl", return_value=subprocess.CompletedProcess(
+                 [], 0, b"abcdef0123456789abcdef01  profile\n", b"")) as run:
+            with self.assertRaisesRegex(RuntimeError, "missing or changed"):
+                harp_vpn.connect(config(htb_ovpn_path=path), root_approved=True)
+        self.assertEqual(run.call_count, 1)
 
     def test_session_uses_detected_ip_before_manual_fallback(self):
         draft = config(htb_vpn_ip="10.10.14.99")
@@ -103,6 +143,30 @@ class WslVpnTests(unittest.TestCase):
         store.assert_called_once_with(config(), content)
         self.assertEqual(handler._json.call_args.args[0], 200)
         self.assertNotIn(content.decode(), str(handler._json.call_args))
+
+    def test_connect_endpoint_requests_approval_and_rechecks_profile(self):
+        path = "/home/kali/.local/share/harp/vpn/htb-0123456789abcdef01234567.ovpn"
+        handler = object.__new__(harp_web.HARPRequestHandler)
+        handler.path = "/api/vpn/connect"
+        handler.server = SimpleNamespace(state=object())
+        handler._authorized = Mock(return_value=True)
+        handler._body = Mock(return_value={})
+        handler._json = Mock()
+        with patch.object(harp_web, "draft_config", return_value=config(htb_ovpn_path=path)), \
+             patch.object(harp_web.harp_vpn, "connect",
+                          side_effect=harp_vpn.VpnRootApprovalRequired("openvpn --config " + path)) as connect:
+            handler.do_POST()
+        connect.assert_called_once_with(config(htb_ovpn_path=path), root_approved=False)
+        self.assertEqual(handler._json.call_args.args[0], 200)
+        self.assertTrue(handler._json.call_args.args[1]["approval_required"])
+
+        handler._body = Mock(return_value={"root_approved": True, "profile": "/wrong/profile.ovpn"})
+        handler._json.reset_mock()
+        with patch.object(harp_web, "draft_config", return_value=config(htb_ovpn_path=path)), \
+             patch.object(harp_web.harp_vpn, "connect") as connect:
+            handler.do_POST()
+        connect.assert_not_called()
+        self.assertEqual(handler._json.call_args.args[0], 400)
 
 
 if __name__ == "__main__":

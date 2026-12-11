@@ -675,7 +675,16 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
             path = urlparse(self.path).path
             if path == "/api/vpn/connect":
                 cfg = draft_config()
-                self._json(200, harp_vpn.connect(cfg))
+                approved = body.get("root_approved") is True
+                if approved and body.get("profile") != cfg.get("htb_ovpn_path"):
+                    raise ValueError("The selected OpenVPN profile changed; review the command again")
+                try:
+                    result = harp_vpn.connect(cfg, root_approved=approved)
+                except harp_vpn.VpnRootApprovalRequired as error:
+                    self._json(200, {"approval_required": True, "command": error.command,
+                                     "profile": cfg.get("htb_ovpn_path")})
+                    return
+                self._json(200, result)
                 return
             if path.startswith("/api/settings/"):
                 if path == "/api/settings/export":

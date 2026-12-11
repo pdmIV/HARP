@@ -68,6 +68,7 @@
   let seenPending = false;
   let toastTimer;
   let reviewDialogShownId = "";
+  let pendingVpnRootProfile = "";
   let dependencies = null;
   let dependencyPending = false;
   const celebratedSessions = new Set();
@@ -644,6 +645,7 @@
       objectiveInput: cfg.objective || ""
     };
     for (const [id, value] of Object.entries(values)) $(id).value = value;
+    renderVpnProfile();
     $("whippetEnabled").checked = cfg.whippet_enabled !== false;
     let preferences = cfg.ui;
     try { preferences = JSON.parse(localStorage.getItem("harpUiSettings") || "null") || preferences; } catch {}
@@ -693,6 +695,15 @@
     document.querySelectorAll("[data-runtime]").forEach(field => { field.hidden = field.dataset.runtime !== runtime; });
     $("networkPolicy").disabled = runtime !== "docker";
     $("wslVpnControls").classList.toggle("hidden", runtime !== "wsl" || $("htbVpnLocation").value !== "wsl");
+  }
+
+  function renderVpnProfile() {
+    const file = $("ovpnFile").files?.[0];
+    $("ovpnFileName").textContent = file?.name || "Choose an .ovpn profile";
+    const path = $("ovpnPath").value.trim();
+    $("ovpnStoredName").textContent = path ? "Ready in Kali WSL" : "None selected";
+    $("ovpnStoredName").title = path;
+    $("vpnStored").classList.toggle("ready", !!path);
   }
 
   function configPayload() {
@@ -1625,8 +1636,10 @@
   $("htbVpnLocation").addEventListener("change", renderRuntimeFields);
   for (const id of ["wslDistro", "wslUser"]) $(id).addEventListener("change", () => {
     $("ovpnPath").value = "";
+    renderVpnProfile();
     $("vpnStatus").textContent = "Select the profile again for this Kali WSL user.";
   });
+  $("ovpnFile").addEventListener("change", renderVpnProfile);
   $("uploadVpnProfile").addEventListener("click", async () => {
     try {
       const file = $("ovpnFile").files?.[0];
@@ -1636,6 +1649,7 @@
       const result = await api("/api/vpn/profile", {method: "POST", body: file,
         headers: {"Content-Type": "application/x-openvpn-profile"}});
       $("ovpnPath").value = result.path;
+      renderVpnProfile();
       await saveConfig(false);
       $("vpnStatus").textContent = "Profile stored in Kali WSL. Connect now or start a session to connect automatically.";
       toast("OpenVPN profile stored in Kali WSL");
@@ -1646,6 +1660,13 @@
       await saveConfig(false);
       $("vpnStatus").textContent = "Connecting to HTB from Kali WSL…";
       const result = await post("/api/vpn/connect");
+      if (result.approval_required) {
+        pendingVpnRootProfile = result.profile;
+        $("vpnRootCommand").textContent = result.command;
+        $("vpnStatus").textContent = "Kali requires sudo authorization. Review the exact command to continue.";
+        $("vpnRootDialog").showModal();
+        return;
+      }
       $("vpnStatus").textContent = result.detected_ip ? `Kali tun0: ${result.detected_ip}` : result.detail;
       toast(result.detected_ip ? "Kali WSL VPN connected" : result.detail);
     } catch (error) { $("vpnStatus").textContent = error.message; toast(error.message, true); }
@@ -1656,6 +1677,24 @@
       const result = await api("/api/vpn/status");
       $("vpnStatus").textContent = result.detected_ip ? `Kali tun0: ${result.detected_ip}` : result.detail;
     } catch (error) { $("vpnStatus").textContent = error.message; toast(error.message, true); }
+  });
+  $("cancelVpnRoot").addEventListener("click", () => {
+    pendingVpnRootProfile = "";
+    $("vpnRootDialog").close();
+    $("vpnStatus").textContent = "VPN connection cancelled; tun0 has not been started by HARP.";
+  });
+  $("approveVpnRoot").addEventListener("click", async () => {
+    if (!pendingVpnRootProfile) return;
+    $("approveVpnRoot").disabled = true;
+    try {
+      const result = await post("/api/vpn/connect", {root_approved: true,
+        profile: pendingVpnRootProfile});
+      $("vpnRootDialog").close();
+      pendingVpnRootProfile = "";
+      $("vpnStatus").textContent = result.detected_ip ? `Kali tun0: ${result.detected_ip}` : result.detail;
+      toast("Kali WSL VPN connected");
+    } catch (error) { $("vpnStatus").textContent = error.message; toast(error.message, true); }
+    finally { $("approveVpnRoot").disabled = false; }
   });
   $("saveConfig").addEventListener("click", async () => { try { await saveConfig(); } catch (error) { toast(error.message, true); } });
   $("dependencyWarning").addEventListener("click", () => {
