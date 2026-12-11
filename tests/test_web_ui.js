@@ -9,6 +9,9 @@ function element() {
     attributes: {}, style: {setProperty(name, value) { this[name] = value; }},
     classList: {add() {}, remove() {}, toggle() {}},
     addEventListener(name, fn) { this.handlers[name] = fn; },
+    removeEventListener(name, fn) { if (this.handlers[name] === fn) delete this.handlers[name]; },
+    querySelector() { return null; },
+    get firstChild() { return this.children[0]; },
     setAttribute(name, value) { this.attributes[name] = value; }, append(...nodes) { this.children.push(...nodes); },
     insertBefore(node, before) {
       const old = this.children.indexOf(node); if (old >= 0) this.children.splice(old, 1);
@@ -36,7 +39,8 @@ const source = fs.readFileSync("web/app.js", "utf8").replace(
 );
 assert(source.includes("globalThis.ui"), "Could not isolate UI rendering from network startup");
 const saved = new Map();
-const storage = {getItem: key => saved.get(key) ?? null, setItem(key, value) { saved.set(key, value); }};
+const writes = [];
+const storage = {getItem: key => saved.get(key) ?? null, setItem(key, value) { writes.push(key); saved.set(key, value); }};
 const context = {document, localStorage: storage, sessionStorage: storage,
   Option: function(text, value) { return {...element(), textContent: text, value}; },
   URL,
@@ -48,15 +52,25 @@ vm.runInContext(source, context);
 assert.equal(document.documentElement.dataset.theme, "dark");
 nodes.get("appearance-amoled").handlers.click();
 nodes.get("tint-335").handlers.click();
+writes.length = 0;
 nodes.get("glassOpacity").handlers.input({target: {value: "37"}});
 assert.equal(document.documentElement.style["--tint-hue"], 335);
 assert.equal(document.documentElement.style["--glass-opacity"], .37);
 assert.equal(nodes.get("tint-335").attributes["aria-pressed"], "true");
 assert.equal(nodes.get("glassOpacityValue").textContent, "37%");
+assert.equal(writes.length, 0);
+nodes.get("glassOpacity").handlers.change();
 assert.equal(JSON.parse(saved.get("harpUiSettings")).glass_opacity, 37);
-nodes.get("glassHue").handlers.input({target: {value: "179"}});
+writes.length = 0;
+for (let hue = 80; hue <= 179; hue++) nodes.get("glassHue").handlers.input({target: {value: String(hue)}});
 assert.equal(nodes.get("tint-335").attributes["aria-pressed"], "false");
 assert.equal(nodes.get("glassHueValue").textContent, "179\u00b0");
+assert.equal(writes.length, 0, "Slider previews do not write to storage");
+nodes.get("glassHue").handlers.change();
+assert.deepEqual(writes, ["harpUiSettings"], "One write per drag and no redundant legacy theme write");
+assert.equal(JSON.parse(saved.get("harpUiSettings")).glass_hue, 179);
+context.ui.applyInterfaceSettings(JSON.parse(saved.get("harpUiSettings")));
+assert.equal(writes.length, 1, "Restoring identical preferences does not rewrite them");
 nodes.get("resetGlass").handlers.click();
 assert.equal(document.documentElement.dataset.theme, "amoled");
 assert.equal(document.documentElement.style["--tint-hue"], 215);
@@ -91,6 +105,15 @@ nodes.get("verboseFilter").value = "all";
 context.ui.renderVerbose();
 assert.equal(nodes.get("verboseFeed").children.length, streamEvents.length);
 assert.equal(nodes.get("verboseFeed").children[0].children[0].children[1].textContent, "Proxy model stream");
+const collapsed = nodes.get("verboseFeed").children[0];
+assert.equal(collapsed.children.length, 1, "Collapsed event only renders its summary");
+collapsed.open = true; collapsed.handlers.toggle();
+const rawFields = collapsed.children.at(-1);
+assert.equal(rawFields.children.length, 1, "Event fields are still collapsed");
+rawFields.open = true; rawFields.handlers.toggle();
+assert.deepEqual(JSON.parse(rawFields.children[1].textContent), streamEvents[0]);
+assert.equal(collapsed.handlers.toggle, undefined, "Reopening cannot duplicate event details");
+assert.equal(rawFields.handlers.toggle, undefined);
 delete state.activity.local_model_progress;
 delete state.activity.local_action;
 context.ui.renderSummary();
@@ -227,6 +250,23 @@ assert.equal(playback.seconds, 4);
 playback.playing = false;
 context.ui.tickReplay();
 assert.equal(playback.seconds, 4, "Paused replay must not advance");
+playback.frames = [initial, ...[1, 2, 2, 4].map((seconds, index) =>
+  ({...initial, seconds, event: {type: "example_" + index}}))];
+playback.index = -1;
+context.ui.seekReplay(1);
+const recordedFeed = nodes.get("activityFeed");
+const firstRow = recordedFeed.children[0];
+context.ui.seekReplay(2);
+assert.equal(recordedFeed.children.length, 3, "Include all events at a shared timestamp");
+assert.equal(recordedFeed.children[0], firstRow, "Forward playback preserves existing DOM rows");
+context.ui.seekReplay(2);
+assert.equal(recordedFeed.children.length, 3, "Repeated seeks do not duplicate events");
+context.ui.seekReplay(1);
+context.ui.renderVerbose();
+assert.equal(recordedFeed.children.length, 1, "Rewind removes later events");
+assert.equal(nodes.get("verboseFeed").children.length, 1, "Rewind also clears future verbose rows");
+context.ui.seekReplay(4);
+assert.equal(recordedFeed.children.length, 4);
 console.log("Replay UI checks passed: seek, rewind, speed, pause, and blocked writes.");
 
 context.ui.setReplay(null);
@@ -470,7 +510,14 @@ console.log("Persistent success UI checks passed: new instance, session switchin
   vm.createContext(cacheContext);
   vm.runInContext(source, cacheContext);
   cacheContext.ui.setSelected(viewedSession);
+  let encodes = 0;
+  cacheContext.JSON = {stringify(value) { encodes++; return JSON.stringify(value); }, parse: JSON.parse};
   cacheContext.ui.cacheCompletedSession();
+  assert.equal(encodes, 1, "Measure a normal completed session only once");
+  cacheContext.ui.appendEvents([{type: "terminal_output", text: "x".repeat(1_000_100)}]);
+  cacheContext.ui.cacheCompletedSession();
+  assert.equal(encodes, 3, "An oversized snapshot is remeasured only after removing events");
+  assert.equal(cacheContext.ui.sessionCache.get(viewedSession.id).events.length, 0);
   cacheContext.ui.switchSession("uncached-session");
   assert.equal(requests.length, 1);
   cacheContext.ui.switchSession(viewedSession.id);
@@ -589,12 +636,16 @@ console.log("Confetti checks passed: explicit dismissal, single burst, particle 
 {
   const motionNodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(x => [x[1], element()]));
   const rings = Array.from({length: 3}, () => ({style: {}}));
+  const nav = ["overview", "settings"].map(page => ({...element(), dataset: {page}}));
+  const visibilityHandlers = [];
+  const compact = {matches: false, addEventListener(name, fn) { this.change = fn; }};
   const frames = new Map(), mediaHandlers = {}, stored = new Map();
   let clock = 1000, nextFrame = 0;
   const systemMotion = {matches: true, addEventListener(name, handler) { mediaHandlers[name] = handler; }};
   const motionContext = {...context,
     document: {...document, documentElement: element(), getElementById: id => motionNodes.get(id),
-      querySelectorAll: selector => selector === ".hero-graphic .orbit" ? rings : [],
+      addEventListener(name, fn) { if (name === "visibilitychange") visibilityHandlers.push(fn); },
+      querySelectorAll: selector => selector === ".hero-graphic .orbit" ? rings : selector === ".nav-item" ? nav : [],
       createElement: () => {
         const piece = element();
         piece.remove = () => motionNodes.get("successConfetti").removeChild(piece);
@@ -605,7 +656,7 @@ console.log("Confetti checks passed: explicit dismissal, single burst, particle 
     performance: {now: () => clock},
     requestAnimationFrame: callback => { frames.set(++nextFrame, callback); return nextFrame; },
     cancelAnimationFrame: id => frames.delete(id),
-    matchMedia: query => query === "(prefers-reduced-motion: reduce)" ? systemMotion : {matches: false}};
+    matchMedia: query => query === "(prefers-reduced-motion: reduce)" ? systemMotion : compact};
   delete motionContext.ui;
   vm.createContext(motionContext); vm.runInContext(source, motionContext);
   const tick = () => { clock += 100; const pending = [...frames.values()]; frames.clear(); pending.forEach(fn => fn(clock)); };
@@ -616,6 +667,21 @@ console.log("Confetti checks passed: explicit dismissal, single burst, particle 
   const initial = rings.map(ring => ring.style.transform);
   tick();
   assert(rings.every((ring, i) => ring.style.transform !== initial[i]), "Every live orbit moves");
+  const [overview, settings] = nav;
+  settings.handlers.click();
+  motionContext.ui.renderStartStop();
+  assert.equal(frames.size, 0, "A hidden overview stays idle across renders");
+  compact.matches = true; compact.change();
+  overview.handlers.click();
+  assert.equal(frames.size, 0, "Small screens hide the graphic even on Overview");
+  compact.matches = false; compact.change();
+  assert.equal(frames.size, 1, "Returning to desktop resumes one loop");
+  motionNodes.get("glassHue").handlers.input({target: {value: "55"}});
+  motionContext.document.hidden = true; visibilityHandlers.forEach(fn => fn());
+  assert.equal(frames.size, 0, "Background tabs pause animation");
+  assert.equal(JSON.parse(stored.get("harpUiSettings")).glass_hue, 55, "Hiding the page saves a pending preview");
+  motionContext.document.hidden = false; visibilityHandlers.forEach(fn => fn());
+  assert.equal(frames.size, 1);
   motionContext.ui.setStartPending(false);
   for (const status of ["recon", "active"]) {
     motionContext.ui.setSessions([{id: "live", status}]);
@@ -643,6 +709,15 @@ console.log("Confetti checks passed: explicit dismissal, single burst, particle 
   const playing = rings[0].style.transform;
   playback.seconds += 2; tick();
   assert.notEqual(rings[0].style.transform, playing, "Replay orbits move");
+  settings.handlers.click();
+  const hiddenAngle = rings[0].style.transform;
+  playback.seconds += 5;
+  motionContext.ui.applyInterfaceSettings({animation_mode: "on"});
+  assert.equal(frames.size, 0, "Hidden replay does not animate");
+  assert.equal(rings[0].style.transform, hiddenAngle);
+  overview.handlers.click();
+  assert.notEqual(rings[0].style.transform, hiddenAngle, "Replay catches up immediately on return");
+  assert.equal(frames.size, 1);
   playback.playing = false; motionContext.ui.applyInterfaceSettings({animation_mode: "on"});
   assert.equal(frames.size, 0, "Paused replay has no animation loop");
   playback.playing = true; motionContext.ui.applyInterfaceSettings({animation_mode: "off"});

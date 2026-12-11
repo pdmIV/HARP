@@ -43,8 +43,7 @@
       const entry = this.entries.get(id);
       if (entry) { this.bytes -= entry.bytes; this.entries.delete(id); }
     }
-    set(id, value, viewed = false, pinned = "") {
-      const bytes = JSON.stringify(value).length * 2;
+    set(id, value, viewed = false, pinned = "", bytes = JSON.stringify(value).length * 2) {
       if (bytes > this.maxBytes) return;
       const previous = this.entries.get(id);
       const rank = viewed ? ++this.clock : previous?.viewed || 0;
@@ -65,6 +64,7 @@
   let startPending = false;
   let startingAt = null;
   let verboseEvents = [];
+  const activityLimit = 350;
   let seenPending = false;
   let toastTimer;
   let reviewDialogShownId = "";
@@ -78,12 +78,17 @@
   const orbitAngles = [...orbitStartAngles];
   const orbitDirections = [1, -0.78, 1.18];
   const reducedOrbitMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const compactLayout = matchMedia("(max-width: 700px)");
   let animationMode = "on";
   let orbitRunning = false;
   let orbitStartedAt = 0;
   let orbitLastFrame = 0;
   let orbitFrame = 0;
   let replayOrbitFrame = 0;
+
+  function orbitsVisible() {
+    return currentPage === "overview" && !compactLayout.matches && !document.hidden;
+  }
 
   function animationsEnabled() {
     return animationMode === "on" || (animationMode === "system" && !reducedOrbitMotion.matches);
@@ -122,6 +127,7 @@
   }
 
   function renderReplayOrbits(seconds) {
+    if (!orbitsVisible()) return;
     const travel = animationsEnabled() ? orbitTravel(seconds) : 0;
     orbitRings.forEach((ring, index) => {
       orbitAngles[index] = (orbitStartAngles[index] + travel * orbitDirections[index]) % 360;
@@ -144,7 +150,7 @@
   function syncReplayOrbitMotion() {
     if (replayOrbitFrame) cancelAnimationFrame(replayOrbitFrame);
     replayOrbitFrame = 0;
-    if (replay && !replay.loading && replay.playing && animationsEnabled())
+    if (replay && !replay.loading && replay.playing && animationsEnabled() && orbitsVisible())
       replayOrbitFrame = requestAnimationFrame(replayOrbitTick);
   }
 
@@ -165,14 +171,29 @@
     if (!animationsEnabled()) running = false;
     if (running === orbitRunning) return;
     orbitRunning = running;
+    if (running) orbitStartedAt = performance.now();
+    syncLiveOrbitMotion();
+  }
+
+  function syncLiveOrbitMotion() {
     if (orbitFrame) cancelAnimationFrame(orbitFrame);
     orbitFrame = 0;
-    if (running) {
-      orbitStartedAt = orbitLastFrame = performance.now();
+    if (orbitRunning && orbitsVisible()) {
+      orbitLastFrame = performance.now();
       orbitFrame = requestAnimationFrame(orbitTick);
     }
   }
 
+  function syncOrbitVisibility() {
+    syncLiveOrbitMotion();
+    if (replay) {
+      renderReplayOrbits(replay.seconds);
+      syncReplayOrbitMotion();
+    }
+  }
+
+  compactLayout.addEventListener?.("change", syncOrbitVisibility);
+  document.addEventListener("visibilitychange", syncOrbitVisibility);
   reducedOrbitMotion.addEventListener("change", syncAnimations);
 
   function acknowledgeSuccess(session) {
@@ -234,25 +255,36 @@
   const themes = ["light", "dark", "amoled"];
   const tintPresets = [215, 270, 335, 38, 158];
   const defaultGlass = {glass_hue: 215, glass_opacity: 62};
-  let appearance = {theme: "dark", ...defaultGlass};
+  let appearance;
+  let pendingGlassChange = false;
 
   function applyAppearance(changes) {
+    const previous = appearance;
     const {theme, glass_hue: hue, glass_opacity: opacity} = {...appearance, ...changes};
     appearance = {
-      theme: themes.includes(theme) ? theme : appearance.theme,
+      theme: themes.includes(theme) ? theme : (previous?.theme ?? "dark"),
       glass_hue: Number.isInteger(hue) && hue >= 0 && hue <= 360 ? hue : defaultGlass.glass_hue,
       glass_opacity: Number.isInteger(opacity) && opacity >= 20 && opacity <= 100 ? opacity : defaultGlass.glass_opacity
     };
     const root = document.documentElement;
-    root.dataset.theme = appearance.theme;
-    root.style.setProperty("--tint-hue", appearance.glass_hue);
-    root.style.setProperty("--glass-opacity", appearance.glass_opacity / 100);
-    $("glassHue").value = String(appearance.glass_hue);
-    $("glassHueValue").textContent = `${appearance.glass_hue}\u00b0`;
-    $("glassOpacity").value = String(appearance.glass_opacity);
-    $("glassOpacityValue").textContent = `${appearance.glass_opacity}%`;
-    for (const mode of themes) $(`appearance-${mode}`).setAttribute("aria-pressed", String(mode === appearance.theme));
-    for (const tint of tintPresets) $(`tint-${tint}`).setAttribute("aria-pressed", String(tint === appearance.glass_hue));
+    if (previous?.theme !== appearance.theme) {
+      root.dataset.theme = appearance.theme;
+      for (const mode of themes) $(`appearance-${mode}`).setAttribute("aria-pressed", String(mode === appearance.theme));
+    }
+    if (previous?.glass_hue !== appearance.glass_hue) {
+      root.style.setProperty("--tint-hue", appearance.glass_hue);
+      $("glassHue").value = String(appearance.glass_hue);
+      $("glassHueValue").textContent = `${appearance.glass_hue}\u00b0`;
+      for (const tint of tintPresets) {
+        if (!previous || tint === previous.glass_hue || tint === appearance.glass_hue)
+          $(`tint-${tint}`).setAttribute("aria-pressed", String(tint === appearance.glass_hue));
+      }
+    }
+    if (previous?.glass_opacity !== appearance.glass_opacity) {
+      root.style.setProperty("--glass-opacity", appearance.glass_opacity / 100);
+      $("glassOpacity").value = String(appearance.glass_opacity);
+      $("glassOpacityValue").textContent = `${appearance.glass_opacity}%`;
+    }
   }
 
   let storedAppearance = {};
@@ -271,9 +303,15 @@
 
   function rememberInterfaceSettings() {
     try {
-      localStorage.setItem("harpUiSettings", JSON.stringify(interfaceSettings()));
-      localStorage.setItem("harpTheme", appearance.theme);
+      const settings = JSON.stringify(interfaceSettings());
+      if (localStorage.getItem("harpUiSettings") !== settings) localStorage.setItem("harpUiSettings", settings);
+      if (localStorage.getItem("harpTheme") !== appearance.theme) localStorage.setItem("harpTheme", appearance.theme);
+      pendingGlassChange = false;
     } catch {}
+  }
+
+  function savePendingGlass() {
+    if (pendingGlassChange) rememberInterfaceSettings();
   }
 
   function applyInterfaceSettings(value) {
@@ -438,9 +476,13 @@
   function storeSessionView(view, events = [], nextCursor = 0, viewed = false) {
     const snapshot = {selected: {...view, events: []}, cursor: nextCursor, events: events.slice()};
     // Keep the overview even when terminal history exceeds the per-entry budget.
-    if (JSON.stringify(snapshot).length > 1_000_000) { snapshot.events = []; snapshot.cursor = 0; }
-    if (JSON.stringify(snapshot).length > 1_000_000) return;
-    sessionCache.set(view.id, snapshot, viewed, selectedId);
+    let chars = JSON.stringify(snapshot).length;
+    if (chars > 1_000_000 && (snapshot.events.length || snapshot.cursor)) {
+      snapshot.events = [];
+      snapshot.cursor = 0;
+      chars = JSON.stringify(snapshot).length;
+    }
+    if (chars <= 1_000_000) sessionCache.set(view.id, snapshot, viewed, selectedId, chars * 2);
   }
 
   async function prefetchRecentSessions() {
@@ -469,6 +511,7 @@
       if (unseenSession && unseenSession.id !== selectedId) switchSession(unseenSession.id);
     }
     currentPage = name;
+    syncOrbitVisibility();
     document.querySelectorAll(".page").forEach(page => page.classList.toggle("active", page.dataset.panel === name));
     document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.page === name));
     $("pageCrumb").textContent = ({overview: "Overview", verbose: "Verbose", cost: "Cache and cost", flags: "Flags", artifacts: "Artifacts", "attack-surface": "Attack Surface", model: "Proxy model", oracle: "Oracle model", keys: "API Keys", settings: "Configuration"})[name];
@@ -649,7 +692,7 @@
     $("whippetEnabled").checked = cfg.whippet_enabled !== false;
     let preferences = cfg.ui;
     try { preferences = JSON.parse(localStorage.getItem("harpUiSettings") || "null") || preferences; } catch {}
-    if (preferences) applyInterfaceSettings(preferences);
+    if (preferences) applyInterfaceSettings(pendingGlassChange ? {...preferences, ...appearance} : preferences);
     renderRuntimeFields();
     $("enableThinking").checked = !!local.enable_thinking;
     $("proxyProvider").value = local.provider || "";
@@ -853,6 +896,15 @@
     return [kind.replaceAll("_", " "), "", ""];
   }
 
+  function onFirstOpen(details, populate) {
+    function onToggle() {
+      if (!details.open) return;
+      details.removeEventListener("toggle", onToggle);
+      populate();
+    }
+    details.addEventListener("toggle", onToggle);
+  }
+
   function verboseRow(event) {
     const [title, description] = eventInfo(event);
     const row = el("details", `verbose-entry ${verboseCategory(event)}`);
@@ -860,13 +912,16 @@
     summary.append(el("time", "", event.at ? new Date(event.at).toLocaleTimeString() : ""),
                    el("strong", "", title), el("span", "", description || ""));
     row.append(summary);
-    const command = event.result?.command || event.command || event.action?.command || "";
-    const output = event.result?.output || event.probe?.output_excerpt || event.text || "";
-    if (command) row.append(el("pre", "verbose-command", command));
-    if (output) row.append(el("pre", "verbose-output", output));
-    const raw = el("details", "verbose-raw");
-    raw.append(el("summary", "", "Event fields"), el("pre", "", JSON.stringify(event, null, 2)));
-    row.append(raw);
+    onFirstOpen(row, () => {
+      const command = event.result?.command || event.command || event.action?.command || "";
+      const output = event.result?.output || event.probe?.output_excerpt || event.text || "";
+      if (command) row.append(el("pre", "verbose-command", command));
+      if (output) row.append(el("pre", "verbose-output", output));
+      const raw = el("details", "verbose-raw");
+      raw.append(el("summary", "", "Event fields"));
+      onFirstOpen(raw, () => raw.append(el("pre", "", JSON.stringify(event, null, 2))));
+      row.append(raw);
+    });
     return row;
   }
 
@@ -882,7 +937,7 @@
 
   function appendVerbose(events) {
     if (!events.length) return;
-    verboseEvents.push(...events);
+    for (const event of events) verboseEvents.push(event);
     if (currentPage !== "verbose") return;
     const feed = $("verboseFeed");
     if (feed.children.length === 1 && feed.firstElementChild?.tagName === "P") feed.replaceChildren();
@@ -899,7 +954,9 @@
     const feed = $("activityFeed");
     if (feed.querySelector(".empty-state")) feed.replaceChildren();
     const nearBottom = feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 80;
-    for (const event of activityEvents) {
+    // On long seeks, skip rows that would be immediately evicted.
+    for (let i = Math.max(0, activityEvents.length - activityLimit); i < activityEvents.length; i++) {
+      const event = activityEvents[i];
       const category = eventCategory(event);
       const [title, description, command] = eventInfo(event);
       const row = el("div", `event ${category}`);
@@ -916,7 +973,7 @@
       row.append(body);
       feed.append(row);
     }
-    while (feed.children.length > 350) feed.firstChild.remove();
+    while (feed.children.length > activityLimit) feed.firstChild.remove();
     if (nearBottom) feed.scrollTop = feed.scrollHeight;
   }
 
@@ -1354,22 +1411,39 @@
     if (refresh) poll();
   }
 
+  // Rightmost matching timestamp includes events recorded at the same instant.
+  function replayIndex(frames, seconds) {
+    let low = 0, high = frames.length;
+    while (low + 1 < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (frames[mid].seconds <= seconds) low = mid;
+      else high = mid;
+    }
+    return low;
+  }
+
   function renderReplay(force = false) {
     if (!replay || replay.loading) return;
     renderReplayOrbits(replay.seconds);
     syncReplayOrbitMotion();
     const frames = replay.frames;
-    let index = 0;
-    while (index + 1 < frames.length && frames[index + 1].seconds <= replay.seconds) index++;
+    const index = replayIndex(frames, replay.seconds);
     if (force || index !== replay.index) {
+      const previous = replay.index ?? -1;
       replay.index = index;
       const frame = frames[index];
       selected = {...replay.session, ...frame, duration_seconds: replay.seconds, pending_approval: null};
-      // Rebuild from the prefix so rewinding removes future findings and terminal output.
-      verboseEvents = [];
-      $("activityFeed").replaceChildren();
-      $("verboseFeed").replaceChildren();
-      appendEvents(frames.slice(0, index + 1).map(x => x.event).filter(Boolean));
+      const reset = previous < 0 || index < previous;
+      if (reset) {
+        verboseEvents = [];
+        $("activityFeed").replaceChildren();
+        $("verboseFeed").replaceChildren();
+      }
+      const events = [];
+      for (let i = reset ? 0 : previous + 1; i <= index; i++) {
+        if (frames[i].event) events.push(frames[i].event);
+      }
+      appendEvents(events);
       renderSummary();
       updateBadges();
       renderStartStop();
@@ -1511,8 +1585,16 @@
 
   for (const theme of themes) $(`appearance-${theme}`).addEventListener("click", () => changeAppearance({theme}));
   for (const hue of tintPresets) $(`tint-${hue}`).addEventListener("click", () => changeAppearance({glass_hue: hue}));
-  $("glassHue").addEventListener("input", event => changeAppearance({glass_hue: Number(event.target.value)}));
-  $("glassOpacity").addEventListener("input", event => changeAppearance({glass_opacity: Number(event.target.value)}));
+  // Preview every input. Persist once when the user commits the slider value.
+  for (const [id, key] of [["glassHue", "glass_hue"], ["glassOpacity", "glass_opacity"]]) {
+    $(id).addEventListener("input", event => {
+      applyAppearance({[key]: Number(event.target.value)});
+      pendingGlassChange = true;
+    });
+    $(id).addEventListener("change", savePendingGlass);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) savePendingGlass(); });
+  document.defaultView?.addEventListener("pagehide", savePendingGlass);
   $("resetGlass").addEventListener("click", () => changeAppearance(defaultGlass));
   const appearanceControls = $("appearanceControls");
   document.addEventListener("pointerdown", event => {

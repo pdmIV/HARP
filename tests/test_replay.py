@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import harp
 import harp_artifacts
@@ -56,6 +56,9 @@ class ReplayTests(unittest.TestCase):
             self.assertTrue(all(f["found"] for f in last["flags"].values()))
             self.assertEqual(last["summary"]["status"], "finished")
             self.assertEqual(last["summary"]["success"], "yes")
+            self.assertIs(first["artifacts"], replay["frames"][1]["artifacts"])
+            self.assertIsNot(user["artifacts"], root["artifacts"])
+            self.assertIs(root["artifacts"], last["artifacts"])
             self.assertIsNone(replay["session"]["pending_approval"])
             self.assertTrue(replay["session"]["replay"])
 
@@ -87,7 +90,8 @@ class ReplayTests(unittest.TestCase):
         handler = harp_web.HARPRequestHandler.__new__(harp_web.HARPRequestHandler)
         handler.path = "/api/sessions/20261107-183134-ba6eec/replay"
         handler._authorized = lambda: True
-        handler.server = SimpleNamespace(state=SimpleNamespace(session_view=lambda *_args: {"id": "saved"}))
+        view = Mock(return_value={"id": "saved"})
+        handler.server = SimpleNamespace(state=SimpleNamespace(session_view=view))
         responses = []
         handler._json = lambda status, data: responses.append((status, data))
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
@@ -96,6 +100,7 @@ class ReplayTests(unittest.TestCase):
             with patch.object(harp_web, "session_path", return_value=path):
                 handler.do_GET()
         self.assertEqual(responses[0][0], 200)
+        view.assert_called_once_with("20261107-183134-ba6eec", 0, include_events=False)
         self.assertTrue(responses[0][1]["session"]["replay"])
         handler._authorized = lambda: False
         with patch.object(harp_replay, "build_replay") as build:

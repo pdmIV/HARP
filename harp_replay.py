@@ -15,7 +15,8 @@ def build_replay(run_dir: Path, view: dict, pricing_config: dict | None = None) 
     original = harp.load_session(run_dir)
     if original.get("status") != "finished":
         raise ValueError("Replay is available only for finished sessions")
-    state = deepcopy(original)
+    # The working lists below replace the recording's lists. Keep its config read-only.
+    state = original.copy()
     for key in ("capability_ledger", "assessment_history", "prerequisite_ledger"):
         state.pop(key, None)
     state.update(status="recon", success="unknown", success_epoch=None, success_at=None,
@@ -35,16 +36,25 @@ def build_replay(run_dir: Path, view: dict, pricing_config: dict | None = None) 
     elapsed = 0
     calls = iter(original.get("local_calls", []))
     research_calls = []
+    prices = harp_costs.ReplayCosts(pricing_config or {})
+    evidence = None
+
     def snapshot(event):
-        summary = {**harp.summarize(state), **harp_costs.cost_summary(state, pricing_config or {})}
+        nonlocal evidence
+        summary = {**harp.summarize(state), **prices.summary(state)}
         summary["research_status"] = harp_research.activity_status(state, research_calls)
-        summary["capability_evidence"] = harp_evidence.context(state)
+        # Nested evidence can change in place. Freeze changes before sharing across frames.
+        current = harp_evidence.context(state)
+        if current != evidence:
+            evidence = deepcopy(current)
+        summary["capability_evidence"] = evidence
         summary["recon_elapsed_seconds"] = max(0, round(
             (state.get("recon_finished_epoch") or state["started_epoch"] + elapsed)
             - state.get("recon_started_epoch", state["started_epoch"]), 2))
-        return deepcopy({"seconds": elapsed, "event": event, "summary": summary,
-                         "activity": activity, "recon": state["recon"],
-                         "flags": flags, "artifacts": artifacts})
+        # Findings and artifact records are read-only. Replace their containers on change.
+        return {"seconds": elapsed, "event": event, "summary": summary,
+                "activity": activity.copy(), "recon": state["recon"],
+                "flags": flags.copy(), "artifacts": artifacts}
     frames.append(snapshot(None))
     with (run_dir / "events.jsonl").open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
@@ -103,12 +113,13 @@ def build_replay(run_dir: Path, view: dict, pricing_config: dict | None = None) 
                                 "kind": "flag", "title": name, "value": value, "at": event["at"],
                                 "source": result.get("command"), "evidence_backed": True}
                     if not flags[name]["found"]:
-                        artifacts.append(artifact)
+                        artifacts = [*artifacts, artifact]
                         flags[name] = {"found": True, "unseen": False,
                                        "artifact_id": artifact["id"], "at": event["at"]}
             if kind == "artifact_recorded" and event.get("id") in registry:
                 artifact = registry[event["id"]]
-                if not any(a["id"] == artifact["id"] for a in artifacts): artifacts.append(artifact)
+                if not any(a["id"] == artifact["id"] for a in artifacts):
+                    artifacts = [*artifacts, artifact]
                 if artifact["kind"] == "flag" and artifact["title"] in flags:
                     flags[artifact["title"]] = {"found": True, "unseen": False,
                         "artifact_id": artifact["id"], "at": event["at"]}

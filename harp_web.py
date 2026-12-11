@@ -171,9 +171,10 @@ def _cached_web_session(path: str, version: tuple) -> dict:
     return harp.load_session(Path(path))
 
 
-def web_session(run_dir: Path) -> dict:
+def web_session(run_dir: Path, version: tuple | None = None) -> dict:
     """Read-only dashboard snapshot; large raw observations are not retained."""
-    version = file_version(run_dir / "session.json")
+    if version is None:
+        version = file_version(run_dir / "session.json")
     if version[2] > 2_000_000:
         return harp.load_session(run_dir)
     return _cached_web_session(str(run_dir), version)
@@ -189,7 +190,7 @@ def optional_file_version(path: Path) -> tuple | None:
 @lru_cache(maxsize=2048)
 def _cached_sidebar_row(directory: str, version: tuple) -> dict:
     path = Path(directory)
-    state = web_session(path)
+    state = web_session(path, version[0])
     flags = harp_artifacts.flag_status(path)
     return {"id": path.name, "status": state["status"], "mode": state["mode"],
             "target": state["target"], "started_at": state["started_at"],
@@ -383,10 +384,18 @@ class HARPWebState:
 
     def session_list(self) -> list[dict]:
         result = []
-        for path in sorted((p.parent for p in RUNS.glob("*/session.json")), reverse=True):
+        # Use the version check for discovery too. A directory timestamp alone
+        # misses in-place edits to existing history files.
+        try:
+            with os.scandir(RUNS) as entries:
+                paths = sorted((Path(e.path) for e in entries if e.is_dir()), reverse=True)
+        except FileNotFoundError:
+            return result
+        for path in paths:
             try:
-                version = tuple(optional_file_version(path / name) for name in
-                                ("session.json", "artifacts.jsonl", "flag_seen.json"))
+                version = (file_version(path / "session.json"),
+                           optional_file_version(path / "artifacts.jsonl"),
+                           optional_file_version(path / "flag_seen.json"))
                 row = dict(_cached_sidebar_row(str(path), version))
                 approval_state = {"status": row["status"], "pending_root_command": row.pop("_pending_root_command", None)}
                 row["pending_approval"] = (bool(pending_approval(path, approval_state))
@@ -567,7 +576,8 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
             elif (match := re.fullmatch(r"/api/sessions/([^/]+)/replay", parsed.path)):
                 session_id = match.group(1)
                 path = session_path(session_id)
-                self._json(200, harp_replay.build_replay(path, self.server.state.session_view(session_id, 0), draft_config()))
+                view = self.server.state.session_view(session_id, 0, include_events=False)
+                self._json(200, harp_replay.build_replay(path, view, draft_config()))
             elif (match := re.fullmatch(r"/api/sessions/([^/]+)/view", parsed.path)):
                 self._json(200, self.server.state.session_view(match.group(1), 0, include_events=False))
             elif (match := re.fullmatch(r"/api/sessions/([^/]+)/archive", parsed.path)):

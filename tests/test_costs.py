@@ -1,10 +1,30 @@
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
 
 import harp_costs
 
 
 class CostTests(unittest.TestCase):
+    def test_replay_prices_match_each_prefix_and_do_not_reprice_old_calls(self):
+        for config in (self.config(), {}):
+            session = self.session()
+            oracle = session["oracle_calls"].pop()
+            local = session["local_calls"].pop()
+            prices = harp_costs.ReplayCosts(config)
+            calls = [("oracle", oracle), ("local", local)] * 20
+            calls.extend([("local", dict(local, model="other", estimated_usd=.0123)),
+                          ("local", dict(local, usage_reported=False)), ("oracle", oracle)])
+            for role, call in calls:
+                session[role + "_calls"].append(call)
+                expected = harp_costs.cost_summary(session, config)
+                with patch.object(harp_costs, "price_calls", wraps=harp_costs.price_calls) as price:
+                    self.assertEqual(prices.summary(session), expected)
+                    self.assertTrue(all(len(args[0]) == 1 for args, _ in price.call_args_list))
+                    price.reset_mock()
+                    self.assertEqual(prices.summary(session), expected)
+                    price.assert_not_called()
+
     def session(self):
         return {"config": {"oracle": {"provider": "zai", "model": "glm-oracle"},
                            "local": {"provider": "zai", "model": "glm-proxy"}},

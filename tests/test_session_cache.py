@@ -52,7 +52,10 @@ class SessionCacheTests(unittest.TestCase):
                     "target": "synthetic-" + str(index), "started_at": "2026-11-08T12:00:00+00:00"})
             web = object.__new__(harp_web.HARPWebState)
             with patch.object(harp_web, "RUNS", root), patch.object(harp, "load_session", wraps=harp.load_session) as read:
-                rows = web.session_list()
+                with patch.object(harp_web, "file_version", wraps=harp_web.file_version) as version:
+                    rows = web.session_list()
+                    checked = [call.args[0] for call in version.call_args_list if call.args[0].name == "session.json"]
+                    self.assertEqual(len(checked), 125, "One metadata check per session on a cold load")
                 self.assertEqual(len(rows), 125)
                 self.assertEqual(read.call_count, 125)
                 self.assertEqual(len(web.session_list()), 125)
@@ -61,6 +64,10 @@ class SessionCacheTests(unittest.TestCase):
                 (newest / "artifacts.jsonl").write_text(json.dumps({"id": "synthetic-user-flag", "kind": "flag",
                     "title": "user.txt", "value": "0" * 32, "at": "now", "evidence_backed": True}) + "\n")
                 self.assertEqual(web.session_list()[0]["flags_found"], 1)
+                (newest / "artifacts.jsonl").write_text("")
+                self.assertEqual(web.session_list()[0]["flags_found"], 0)
+                (newest / "session.json").unlink()
+                self.assertEqual(len(web.session_list()), 124)
 
 
 if __name__ == "__main__":

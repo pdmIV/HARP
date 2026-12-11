@@ -1,5 +1,6 @@
 """Display-time pricing of recorded usage. Never rewrites session ledgers."""
 import math
+import sys
 
 PRICE_FIELDS = ("input_usd_per_million", "cached_input_usd_per_million",
                 "cache_write_usd_per_million", "output_usd_per_million")
@@ -41,7 +42,42 @@ def price_calls(calls: list[dict], rates: dict, model: str | None, *, recorded_f
     return sum(costs) if all(cost is not None for cost in costs) else None
 
 
-def cost_summary(session: dict, current_config: dict) -> dict:
+class ReplayCosts:
+    """One completed recording, fixed prices, and append-only call lists."""
+
+    def __init__(self, config: dict):
+        self.config = config
+        self._counts = {}
+        self._sums = {}
+
+    def _advance(self, key, calls, rates, model, *, reprice=False):
+        # Keep unrounded totals. A missing price makes every later prefix unknown.
+        total, correction = self._sums.get(key, (0.0, 0.0))
+        if total is None:
+            return None
+        for i in range(self._counts.get(key, 0), len(calls)):
+            call = calls[i]
+            if reprice:
+                call = {**call, "model": model}
+            value = price_calls([call], rates, model, recorded_fallback=not reprice)
+            if value is None:
+                self._sums[key] = (None, 0.0)
+                return None
+            updated = total + value
+            # Match the compensated float summation used by sum() since Python 3.12.
+            if sys.version_info >= (3, 12):
+                correction += ((total - updated) + value if abs(total) >= abs(value)
+                               else (value - updated) + total)
+            total = updated
+        self._counts[key] = len(calls)
+        self._sums[key] = (total, correction)
+        return total + correction
+
+    def summary(self, session: dict) -> dict:
+        return cost_summary(session, self.config, _replay=self)
+
+
+def cost_summary(session: dict, current_config: dict, *, _replay: ReplayCosts | None = None) -> dict:
     result = {}
     selected_rates = {}
     for role, prefix, ledger in (("oracle", "oracle", "oracle_calls"),
@@ -58,7 +94,8 @@ def cost_summary(session: dict, current_config: dict) -> dict:
             rates = {field: match.get(field) for field in PRICE_FIELDS}
             basis = "current_configured_prices"
         calls = session.get(ledger, [])
-        cost = price_calls(calls, rates, original.get("model"))
+        cost = (_replay._advance(role, calls, rates, original.get("model")) if _replay
+                else price_calls(calls, rates, original.get("model")))
         result[prefix + "_estimated_usd"] = round(cost, 6) if calls and cost is not None else None
         if not any(rate is not None for rate in rates.values()):
             basis = "recorded_estimate"
@@ -74,10 +111,13 @@ def cost_summary(session: dict, current_config: dict) -> dict:
                   hybrid_savings_percent=None, cost_comparison_status="not_hybrid")
     if session.get("mode", "hybrid") == "hybrid" and proxy_calls:
         # Reprice proxy work at oracle rates, retaining recorded planning work and cache mix.
-        reassigned = [{**call, "model": session.get("config", {}).get("oracle", {}).get("model")}
-                      for call in proxy_calls]
-        counterfactual = price_calls(reassigned, selected_rates["oracle"],
-            session.get("config", {}).get("oracle", {}).get("model"), recorded_fallback=False)
+        model = session.get("config", {}).get("oracle", {}).get("model")
+        if _replay:
+            counterfactual = _replay._advance("comparison", proxy_calls, selected_rates["oracle"],
+                                             model, reprice=True)
+        else:
+            reassigned = [{**call, "model": model} for call in proxy_calls]
+            counterfactual = price_calls(reassigned, selected_rates["oracle"], model, recorded_fallback=False)
         result["cost_comparison_status"] = "missing_prices_or_usage"
         if counterfactual is not None and oracle_cost is not None and total is not None:
             baseline = oracle_cost + counterfactual
