@@ -57,6 +57,10 @@ and missing prerequisites before retrying. Read the installed tool's help when f
 or protocol support are uncertain; do not transfer flags between tools. Preserve the
 tested command's exit status when piping output to a logger. Authentication failures
 are evidence against candidates, and transport errors do not prove tested coverage.
+For offline hashcat runs inside a Bash heredoc, redirect hashcat's stdin from
+/dev/null on every invocation, including --show. Otherwise the remaining script
+can be read as interactive pause or quit keys. A cracked status proves offline
+recovery only; cite the exact recovered value before online credential validation.
 Background-job polling is not new target evidence. Hand back to the oracle when a
 job repeatedly yields only counters, failed authentication or transport errors.
 For a timing/callback test, establish how the server-side operation produces the
@@ -83,6 +87,9 @@ transport errors are not successful coverage. Monitoring an existing job is not 
 target evidence; request oracle review after repeated counters or transport errors.
 Respect the command timeout; do not use longer sleeps or move a timed-out job into
 the background merely to avoid a limit. Report any already-running job in the handoff.
+For hashcat or another tool that reads interactive keys, append </dev/null to its
+command when running in a script or heredoc. Preserve the actual tool exit code;
+a final echo or --show command must not hide a paused or aborted crack.
 The default shell is POSIX /bin/sh. If Bash syntax is essential, set shell:"bash"
 on the command action; HARP logs an explicit Bash wrapper and checks it with Bash.
 Prefer one operation per command. For a compound script print literal === headings ===
@@ -130,6 +137,23 @@ def online_guessing(decision):
                 (declared is None and guessing and online and not offline))
 
 
+def hashcat_recovered_value(observation, value):
+    """Distinguish recovered plaintext from candidates shown during progress."""
+    command = str(observation.get("command", ""))
+    if not re.search(r"\bhashcat\b", command, re.I):
+        return None
+    output = str(observation.get("output", ""))
+    if re.search(r"(?m)^Status\.{2,}: Cracked\s*$", output):
+        for line in output.splitlines():
+            if line.strip() == value:
+                return line
+    if "--show" in command:
+        for line in output.splitlines():
+            if re.fullmatch(r"\S{8,}:" + re.escape(value) + r"\s*", line):
+                return line
+    return None
+
+
 def credential_test_issue(decision, observations):
     """Validate candidate provenance, not model-written claims of evidence."""
     test = decision.get("credential_test")
@@ -149,11 +173,25 @@ def credential_test_issue(decision, observations):
         if not isinstance(candidate, dict):
             return "Each credential candidate requires value, observation and quote."
         index, value, quote = candidate.get("observation"), candidate.get("value"), candidate.get("quote")
+        if (type(index) is int and 1 <= index <= len(observations) and
+                isinstance(value, str) and value and len(value) <= 700 and
+                (not isinstance(quote, str) or quote not in str(observations[index - 1].get("output", "")))):
+            # Repair a paraphrased quote only when the cited offline crack
+            # emitted the exact plaintext on its own line. Hashcat progress
+            # candidates and attempted passwords are not recovered credentials.
+            recovered_line = hashcat_recovered_value(observations[index - 1], value)
+            if recovered_line:
+                candidate["quote"] = recovered_line
+                quote = candidate["quote"]
         if (type(index) is not int or not 1 <= index <= len(observations) or
                 not isinstance(value, str) or not value or len(value) > 700 or
                 not isinstance(quote, str) or not quote or len(quote) > 1500 or
                 value not in quote or quote not in str(observations[index - 1].get("output", ""))):
             return "Credential candidates must cite an exact terminal observation excerpt containing their value."
+        observation = observations[index - 1]
+        if (re.search(r"\bhashcat\b", str(observation.get("command", "")), re.I) and
+                not hashcat_recovered_value(observation, value)):
+            return "Hashcat progress candidates are not recovered credentials; cite cracked or --show output."
     return None
 
 
@@ -192,6 +230,9 @@ def result_state(result):
 def execution_feedback(result):
     """Retain local prerequisite failures even when a trailing command exits zero."""
     output = str(result.get("output", ""))
+    if ("hashcat" in str(result.get("command", "")).lower() and
+            re.search(r"(?m)^Status\.{2,}: (?:Paused|Aborted \(Checkpoint\))\s*$", output)):
+        return "Hashcat paused or aborted after reading interactive input. Redirect each hashcat invocation from /dev/null, preserve its exit status, and rerun a bounded offline check."
     if re.search(r"(?im)(?:^|\n)(?:[^\n]*:\s*\d+:\s*)?(?:Bad substitution|[^\n]*: Bad substitution)\s*$", output):
         return 'The command hit a runtime shell substitution error. Correct the expansion or explicitly select shell:"bash"; a successful -n check does not test expansion support.'
     if re.search(r"(?im)^(?:Error opening local file\b|[^\n]*cannot create [^\n]*: (?:Directory nonexistent|No such file or directory)|[^\n]*\.sh: (?:line \d+: )?[^\n]*: No such file or directory|[^\n]*:\s*\d+:\s*EOF: not found)", output):

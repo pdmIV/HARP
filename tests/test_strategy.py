@@ -118,6 +118,8 @@ class StrategyTests(unittest.TestCase):
                 harp_nim.run(path)
             events = [json.loads(line) for line in (path / "events.jsonl").read_text().splitlines()]
             self.assertEqual(sum(x["type"] == "oracle_strategy_recovery" for x in events), 1)
+            self.assertEqual(contexts[0]["command_timeout_seconds"],
+                             harp.load_session(path)["config"]["command_timeout_seconds"])
             self.assertIn("Step back", contexts[3]["strategy_feedback"]["next"])
             search.assert_called_once()
             delegate.assert_not_called()
@@ -163,6 +165,27 @@ class StrategyTests(unittest.TestCase):
         self.assertIsNotNone(strategy.credential_test_issue(decision, observations))
         decision["credential_test"]["max_attempts"] = 1000
         self.assertIsNotNone(strategy.credential_test_issue(decision, observations))
+
+    def test_offline_crack_can_repair_paraphrased_candidate_quote(self):
+        observations = [{"command": "hashcat -m 18200 sample.hash --show </dev/null",
+                         "output": "Status...........: Cracked\nrecovered-demo\n"}]
+        decision = {"check": {"action": "credential_validation"},
+                    "credential_test": {"rationale": "One offline recovery", "max_attempts": 1,
+                                        "candidates": [{"value": "recovered-demo", "observation": 1,
+                                                        "quote": "recovered password: recovered-demo"}]}}
+        self.assertIsNone(strategy.credential_test_issue(decision, observations))
+        self.assertEqual(decision["credential_test"]["candidates"][0]["quote"], "recovered-demo")
+        observations[0]["output"] = "Status...........: Running\nCandidates.#01...: recovered-demo\n"
+        self.assertIsNotNone(strategy.credential_test_issue(decision, observations))
+        observations[0] = {"command": "hashcat -m 1000 sample.hash --show </dev/null",
+                           "output": "0123456789abcdef0123456789abcdef:recovered-demo\n"}
+        self.assertIsNone(strategy.credential_test_issue(decision, observations))
+
+    def test_hashcat_interactive_abort_is_a_tool_error(self):
+        result = {"command": "hashcat -m 18200 sample.hash words.txt", "exit_code": 0,
+                  "output": "Status...........: Aborted (Checkpoint)\nshow exit: 0\n"}
+        self.assertIn("/dev/null", strategy.execution_feedback(result))
+        self.assertEqual(strategy.result_state(result), "error")
 
     def test_monitoring_error_and_positive_evidence_classification(self):
         poll = {"command": "ps -p 101 -o etime; tail -3 job.log", "exit_code": 0, "output": "00:41\n933 attempts"}

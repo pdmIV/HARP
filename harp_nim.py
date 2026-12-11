@@ -567,6 +567,7 @@ def run(run_dir: Path) -> None:
                    "htb_vpn_location": session["config"].get("htb_vpn_location", "windows"),
                    "htb_vpn_ip_source": session["config"].get("htb_vpn_ip_source", "manual"),
                    "network_policy": session["config"].get("network_policy", "internal_lab"),
+                   "command_timeout_seconds": session["config"].get("command_timeout_seconds", 45),
                    "workspace": session.get("workspace", "/workspace"),
                    "authorized_scope": session["config"].get("authorized_scope", []),
                    "recon": session.get("recon", []), "http_probes": session.get("http_probes", []),
@@ -666,6 +667,9 @@ def run(run_dir: Path) -> None:
                 "When new verified user-level access makes user.txt potentially readable, delegate "
                 "that bounded check as the next objective before planning escalation or a pivot. "
                 "Keep collector output, captures, scripts and reports under workspace from the context. "
+                "Every terminal command has the hard command_timeout_seconds from context. "
+                "Keep offline cracking and other long-running checks within it; do not put them in "
+                "the background to evade the limit. Preserve the tool's exit status. "
                 "Pass that exact workspace path in delegated instructions; do not assume /home/kali. "
                 "For VPN reverse callbacks, use htb_vpn_ip from context as the operator's advertised VPN "
                 "address when set; it is not an authorized target. Never guess from a container, WSL, "
@@ -680,6 +684,8 @@ def run(run_dir: Path) -> None:
                 "(specific bounded task, at most 1000 characters), stop (boolean), optional "
                 "implementation (string with complete code), optional oracle_command (string), "
                 "and credential_test for observed online password candidates. "
+                "Even a single login with a recovered password requires credential_test. "
+                "Cite the terminal line containing the plaintext, not only a Hashcat Cracked status. "
                 "Include check describing the hypothesis, scoped fact, exact evidence references and "
                 "expected_positive/expected_negative observations that would change the next decision. "
                 "When decision_checkpoint is present, resolve it before speculative payload construction: "
@@ -751,10 +757,23 @@ def run(run_dir: Path) -> None:
             if not issue:
                 issue = harp_research.review_issue(decision, session)
             if not issue and "research" not in decision:
+                credential_test = decision.get("credential_test")
+                candidates = credential_test.get("candidates", []) if isinstance(credential_test, dict) else []
+                candidates = candidates if isinstance(candidates, list) else []
+                original_quotes = [item.get("quote") for item in candidates if isinstance(item, dict)]
                 issue = harp_strategy.credential_test_issue(decision, session["observations"])
+                updated_quotes = [item.get("quote") for item in candidates if isinstance(item, dict)]
+                if original_quotes != updated_quotes:
+                    harp.append_event(run_dir, {"type": "oracle_credential_evidence_adjusted",
+                                                "count": sum(a != b for a, b in zip(original_quotes, updated_quotes))})
             if issue:
                 current = harp.load_session(run_dir)
-                current["strategy_feedback"] = {"error": issue, "next": "Use scoped observations and unknown prerequisites to choose a discriminating check."}
+                next_step = ("For online credential validation, include credential_test with each candidate's "
+                             "value, terminal observation index, and an exact output excerpt containing the "
+                             "value. Hashcat's Cracked status alone is insufficient."
+                             if issue.startswith(("Online guessing", "Credential candidates", "credential_test")) else
+                             "Use scoped observations and unknown prerequisites to choose a discriminating check.")
+                current["strategy_feedback"] = {"error": issue, "next": next_step}
                 current["strategy_rejections"] = current.get("strategy_rejections", 0) + 1
                 public_decision = {key: decision[key] for key in
                     ("plan", "objective", "check", "credential_test", "implementation", "oracle_command", "shell") if key in decision}
