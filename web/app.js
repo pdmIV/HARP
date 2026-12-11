@@ -1663,7 +1663,7 @@
       if (result.approval_required) {
         pendingVpnRootProfile = result.profile;
         $("vpnRootCommand").textContent = result.command;
-        $("vpnStatus").textContent = "Kali requires sudo authorization. Review the exact command to continue.";
+        $("vpnStatus").textContent = "Kali sudo needs a password. Review the WSL root command to continue without entering one.";
         $("vpnRootDialog").showModal();
         return;
       }

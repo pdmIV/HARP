@@ -29,7 +29,7 @@ _WRITE_PROFILE = (
 
 class VpnRootApprovalRequired(RuntimeError):
     def __init__(self, command: str):
-        super().__init__("Kali requires a sudo password. Approve the displayed OpenVPN command to start it as WSL root.")
+        super().__init__("Kali sudo cannot run noninteractively. Review the OpenVPN command to start it as WSL root without entering a password.")
         self.command = command
 
 
@@ -146,6 +146,10 @@ def connect(cfg: dict, *, root_approved: bool = False) -> dict:
             not profile_hash.stdout.decode("ascii", "replace").startswith(digest)):
         raise RuntimeError("The stored OpenVPN profile is missing or changed; select and store it again")
     command = ("openvpn", "--config", path, "--daemon", "--log", log_path)
+    if not root_approved:
+        sudo_check = _wsl(cfg, "sudo", "-n", "-v", timeout=10)
+        if sudo_check.returncode:
+            raise VpnRootApprovalRequired(" ".join(command))
     if root_approved:
         result = _wsl(cfg, *command, as_root=True, timeout=25)
     else:
@@ -154,8 +158,12 @@ def connect(cfg: dict, *, root_approved: bool = False) -> dict:
         detail = result.stderr.decode("utf-8", "replace").lower()
         if not root_approved and ("password is required" in detail or "a terminal is required" in detail):
             raise VpnRootApprovalRequired(" ".join(command))
-        raise RuntimeError("OpenVPN exited before tun0 was ready. Check that the profile and OpenVPN "
-                           "are valid; inspect the Kali log at " + log_path)
+        diagnostic = next((line.strip() for line in result.stderr.decode("utf-8", "replace").splitlines()
+                           if any(term in line.lower() for term in ("error", "fail", "denied", "not found"))), "")
+        diagnostic = re.sub(r"[\x00-\x1f\x7f]", " ", diagnostic)[:240]
+        reason = f" {diagnostic}" if diagnostic else f" Exit code {result.returncode}."
+        raise RuntimeError("OpenVPN could not start in Kali WSL." + reason +
+                           " Check the Kali log with sudo at " + log_path)
     for _ in range(15):
         current = status(cfg)
         if current["connected"]:

@@ -51,10 +51,12 @@ class WslVpnTests(unittest.TestCase):
                 {"connected": True, "detected_ip": "10.10.14.42"}]), \
              patch.object(harp_vpn, "_wsl", side_effect=[
                  subprocess.CompletedProcess([], 0, digest + b"  profile\n", b""),
+                 subprocess.CompletedProcess([], 0, b"", b""),
                  subprocess.CompletedProcess([], 0, b"", b"")]) as run:
             result = harp_vpn.connect(config(htb_ovpn_path=path))
         self.assertEqual(result["detected_ip"], "10.10.14.42")
         self.assertEqual(run.call_args_list[0].args[1:3], ("sha256sum", path))
+        self.assertEqual(run.call_args_list[1].args[1:4], ("sudo", "-n", "-v"))
         self.assertEqual(run.call_args.args[1:6], ("sudo", "-n", "--", "openvpn", "--config"))
         self.assertEqual(run.call_args.args[6], path)
 
@@ -64,11 +66,12 @@ class WslVpnTests(unittest.TestCase):
         with patch.object(harp_vpn, "status", return_value={"connected": False, "detected_ip": ""}), \
              patch.object(harp_vpn, "_wsl", side_effect=[
                  subprocess.CompletedProcess([], 0, digest + b"  profile\n", b""),
-                 subprocess.CompletedProcess([], 1, b"", b"sudo: a password is required")]):
+                 subprocess.CompletedProcess([], 1, b"", b"sudo: a password is required")]) as run:
             with self.assertRaises(harp_vpn.VpnRootApprovalRequired) as error:
                 harp_vpn.connect(config(htb_ovpn_path=path))
         self.assertIn(path, error.exception.command)
         self.assertTrue(error.exception.command.startswith("openvpn --config "))
+        self.assertEqual(run.call_count, 2, "Do not attempt OpenVPN after sudo preflight fails")
 
     def test_approved_connection_runs_exact_command_as_wsl_root(self):
         path = "/home/kali/.local/share/harp/vpn/htb-0123456789abcdef01234567.ovpn"
@@ -92,6 +95,16 @@ class WslVpnTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "missing or changed"):
                 harp_vpn.connect(config(htb_ovpn_path=path), root_approved=True)
         self.assertEqual(run.call_count, 1)
+
+    def test_root_startup_failure_reports_stderr_instead_of_missing_log(self):
+        path = "/home/kali/.local/share/harp/vpn/htb-0123456789abcdef01234567.ovpn"
+        digest = b"0123456789abcdef01234567" + b"0" * 40
+        with patch.object(harp_vpn, "status", return_value={"connected": False}), \
+             patch.object(harp_vpn, "_wsl", side_effect=[
+                 subprocess.CompletedProcess([], 0, digest + b"  profile\n", b""),
+                 subprocess.CompletedProcess([], 1, b"", b"Options error: bad parameter\n")]):
+            with self.assertRaisesRegex(RuntimeError, "Options error: bad parameter"):
+                harp_vpn.connect(config(htb_ovpn_path=path), root_approved=True)
 
     def test_session_uses_detected_ip_before_manual_fallback(self):
         draft = config(htb_vpn_ip="10.10.14.99")
