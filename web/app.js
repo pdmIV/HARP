@@ -633,7 +633,8 @@
       maxInput: local.max_input_tokens || "24000", maxOutput: local.max_tokens || "1024",
       temperature: local.temperature ?? "0.7", proxyTopP: local.top_p ?? "0.95",
       commandChecks: local.command_checks || (local.provider === "zai" ? "essential" : "strict"), targetInput: cfg.target || "",
-      htbVpnIp: cfg.htb_vpn_ip || "",
+      htbVpnIp: cfg.htb_vpn_ip || "", htbVpnLocation: cfg.htb_vpn_location || "wsl",
+      ovpnPath: cfg.htb_ovpn_path || "",
       runtimeSelect: cfg.runtime || "docker", wslDistro: cfg.wsl_distro || "kali-linux",
       wslUser: cfg.wsl_user || "kali", networkInput: cfg.network || "",
       networkPolicy: cfg.network_policy || "internal_lab",
@@ -691,6 +692,7 @@
     const runtime = $("runtimeSelect").value;
     document.querySelectorAll("[data-runtime]").forEach(field => { field.hidden = field.dataset.runtime !== runtime; });
     $("networkPolicy").disabled = runtime !== "docker";
+    $("wslVpnControls").classList.toggle("hidden", runtime !== "wsl" || $("htbVpnLocation").value !== "wsl");
   }
 
   function configPayload() {
@@ -703,7 +705,10 @@
               command_checks: $("commandChecks").value,
               ...($("proxyProvider").value === "zai" ? {top_p: Number($("proxyTopP").value)} : {}),
               temperature: Number($("temperature").value), enable_thinking: $("enableThinking").checked},
-      target: $("targetInput").value.trim(), htb_vpn_ip: $("htbVpnIp").value.trim(), runtime: $("runtimeSelect").value,
+      target: $("targetInput").value.trim(), htb_vpn_ip: $("htbVpnIp").value.trim(),
+      htb_vpn_location: $("runtimeSelect").value === "wsl" ? $("htbVpnLocation").value : "windows",
+      htb_ovpn_path: $("ovpnPath").value.trim(),
+      runtime: $("runtimeSelect").value,
       wsl_distro: $("wslDistro").value.trim(), wsl_user: $("wslUser").value.trim(),
       network: $("networkInput").value.trim(),
       network_policy: $("networkPolicy").value, scan_ports: $("scanPorts").value.trim(),
@@ -753,6 +758,9 @@
   function eventInfo(event) {
     const kind = event.type || "event";
     if (kind === "recon_started") return ["Reconnaissance started", `Kali runtime: ${event.runtime || "unknown"}`, ""];
+    if (kind === "wsl_vpn_snapshot") return ["Kali WSL VPN address", event.callback_ip ?
+      `${event.callback_ip} · ${event.ip_source === "wsl_tun0" ? "detected on tun0" : "manual fallback"}` :
+      "No tun0 IP detected; configure a manual fallback before callbacks", ""];
     if (kind === "recon_command_started") return ["Recon command running", event.stage || "Reconnaissance", event.command || ""];
     if (kind === "recon_command_finished") return ["Recon command finished", `${event.stage || "Reconnaissance"} · exit ${event.exit_code} · ${event.seconds}s`, event.command || ""];
     if (kind === "recon_finished") return ["Reconnaissance complete", `${event.services ?? 0} services · ${event.seconds ?? 0}s`, ""];
@@ -1611,7 +1619,43 @@
   });
   $("runtimeSelect").addEventListener("change", () => {
     if ($("runtimeSelect").value !== "docker") $("networkPolicy").value = "vpn_bridge";
+    if ($("runtimeSelect").value === "wsl") $("htbVpnLocation").value = "wsl";
     renderRuntimeFields();
+  });
+  $("htbVpnLocation").addEventListener("change", renderRuntimeFields);
+  for (const id of ["wslDistro", "wslUser"]) $(id).addEventListener("change", () => {
+    $("ovpnPath").value = "";
+    $("vpnStatus").textContent = "Select the profile again for this Kali WSL user.";
+  });
+  $("uploadVpnProfile").addEventListener("click", async () => {
+    try {
+      const file = $("ovpnFile").files?.[0];
+      if (!file || !file.name.toLowerCase().endsWith(".ovpn")) throw new Error("Choose an .ovpn file first.");
+      if (file.size > 128 * 1024) throw new Error("OpenVPN profile must be at most 128 KiB.");
+      await saveConfig(false);
+      const result = await api("/api/vpn/profile", {method: "POST", body: file,
+        headers: {"Content-Type": "application/x-openvpn-profile"}});
+      $("ovpnPath").value = result.path;
+      await saveConfig(false);
+      $("vpnStatus").textContent = "Profile stored in Kali WSL. Connect now or start a session to connect automatically.";
+      toast("OpenVPN profile stored in Kali WSL");
+    } catch (error) { toast(error.message, true); }
+  });
+  $("connectVpn").addEventListener("click", async () => {
+    try {
+      await saveConfig(false);
+      $("vpnStatus").textContent = "Connecting to HTB from Kali WSL…";
+      const result = await post("/api/vpn/connect");
+      $("vpnStatus").textContent = result.detected_ip ? `Kali tun0: ${result.detected_ip}` : result.detail;
+      toast(result.detected_ip ? "Kali WSL VPN connected" : result.detail);
+    } catch (error) { $("vpnStatus").textContent = error.message; toast(error.message, true); }
+  });
+  $("detectVpn").addEventListener("click", async () => {
+    try {
+      await saveConfig(false);
+      const result = await api("/api/vpn/status");
+      $("vpnStatus").textContent = result.detected_ip ? `Kali tun0: ${result.detected_ip}` : result.detail;
+    } catch (error) { $("vpnStatus").textContent = error.message; toast(error.message, true); }
   });
   $("saveConfig").addEventListener("click", async () => { try { await saveConfig(); } catch (error) { toast(error.message, true); } });
   $("dependencyWarning").addEventListener("click", () => {

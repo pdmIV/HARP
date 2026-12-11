@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 import webbrowser
 
 import harp
+import harp_vpn
 import harp_artifacts
 import harp_whippet
 import harp_research
@@ -132,7 +133,8 @@ def captured(operation) -> str:
 
 
 def start_session(mode: str = "hybrid", fresh_recon: bool = False) -> str:
-    return captured(lambda: harp.start_session(harp.load_config(ROOT / "harp.json", mode=mode), RUNS, mode,
+    return captured(lambda: harp.start_session(harp_vpn.session_config(
+                                               harp.load_config(ROOT / "harp.json", mode=mode)), RUNS, mode,
                                                fresh_recon=fresh_recon, owner_id=_session_owner()))
 
 

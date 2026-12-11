@@ -35,6 +35,7 @@ import harp_nim
 import harp_openai
 import harp_zai
 import harp_replay
+import harp_vpn
 import harp_costs
 import harp_dependencies
 import harp_research
@@ -70,7 +71,11 @@ def key_status() -> dict:
 def draft_config() -> dict:
     """Load the GUI draft, including before the first valid target is supplied."""
     if CONFIG.is_file():
-        return harp.clear_retired_model_settings(json.loads(CONFIG.read_text(encoding="utf-8")))
+        cfg = harp.clear_retired_model_settings(json.loads(CONFIG.read_text(encoding="utf-8")))
+        if cfg.get("runtime") == "wsl" and "htb_vpn_location" not in cfg:
+            cfg["htb_vpn_ip"] = ""
+            cfg["htb_vpn_location"] = "wsl"
+        return cfg
     cfg = json.loads((ASSETS / "harp.htb.example.json").read_text(encoding="utf-8"))
     if os.name != "nt":
         cfg["runtime"] = "native"
@@ -341,7 +346,7 @@ class HARPWebState:
             cfg = draft_config()
             local_input = payload.get("local") or {}
             proxy_provider = local_input.get("provider", cfg["local"].get("provider", ""))
-            for key in ("target", "htb_vpn_ip", "runtime", "wsl_distro", "wsl_user", "network", "network_policy", "scan_ports", "objective",
+            for key in ("target", "htb_vpn_ip", "htb_vpn_location", "htb_ovpn_path", "runtime", "wsl_distro", "wsl_user", "network", "network_policy", "scan_ports", "objective",
                         "container_memory", "container_cpus", "max_steps", "command_timeout_seconds", "whippet_enabled"):
                 if key in payload:
                     cfg[key] = payload[key]
@@ -556,6 +561,9 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                                             "blocked": state.starting_session or any(x["status"] in ("active", "recon") for x in listed)},
                            "selected": state.session_view(selected, cursor) if selected and any(x["id"] == selected for x in listed) else None}
                 self._json(200, payload)
+            elif parsed.path == "/api/vpn/status":
+                cfg = draft_config()
+                self._json(200, harp_vpn.status(cfg))
             elif (match := re.fullmatch(r"/api/sessions/([^/]+)/replay", parsed.path)):
                 session_id = match.group(1)
                 path = session_path(session_id)
@@ -632,6 +640,16 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         try:
+            if urlparse(self.path).path == "/api/vpn/profile":
+                if self.headers.get("Content-Type", "").split(";", 1)[0] != "application/x-openvpn-profile":
+                    raise ValueError("Choose an .ovpn profile")
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= harp_vpn.MAX_PROFILE_BYTES:
+                    raise ValueError("OpenVPN profile must be at most 128 KiB")
+                cfg = draft_config()
+                path = harp_vpn.store_profile(cfg, self.rfile.read(length))
+                self._json(200, {"path": path, "message": "Profile stored in Kali WSL"})
+                return
             if urlparse(self.path).path == "/api/sessions/import":
                 if self.headers.get("Content-Type", "").split(";", 1)[0] != "application/zip":
                     raise ValueError("Choose a HARP session ZIP archive")
@@ -655,6 +673,10 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
             body = self._body()
             state = self.server.state
             path = urlparse(self.path).path
+            if path == "/api/vpn/connect":
+                cfg = draft_config()
+                self._json(200, harp_vpn.connect(cfg))
+                return
             if path.startswith("/api/settings/"):
                 if path == "/api/settings/export":
                     with state.lock:
@@ -739,8 +761,9 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                     state.starting_session = True
                 def start_job():
                     try:
-                        prepare_runtime(cfg)
-                        run_dir = harp.start_session(cfg, RUNS, mode, fresh_recon=fresh_recon,
+                        effective_cfg = harp_vpn.session_config(cfg)
+                        prepare_runtime(effective_cfg)
+                        run_dir = harp.start_session(effective_cfg, RUNS, mode, fresh_recon=fresh_recon,
                                                      owner_id=state.owner_id)
                         if mode == "hybrid":
                             def run_oracle():

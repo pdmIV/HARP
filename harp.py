@@ -35,6 +35,7 @@ import harp_whippet
 import harp_resources
 import harp_whippet_batch
 import harp_callbacks
+import harp_vpn
 
 
 IMAGE = "harp-kali:latest"
@@ -103,7 +104,7 @@ def system_prompt(session: dict) -> str:
         prompt += (f"\nThe configured HTB VPN callback IP is {session['config']['htb_vpn_ip']}; "
                    "use it as the advertised destination for reverse callbacks, not as a target. "
                    "Do not substitute a Kali container, WSL, or LAN interface address. ")
-        if session.get("runtime") == "wsl" and os.name == "nt":
+        if session.get("runtime") == "wsl" and os.name == "nt" and session_config.get("htb_vpn_location", "windows") != "wsl":
             prompt += ("The VPN address belongs to Windows, not Kali WSL. Never bind a Kali "
                        "listener to that address. For HTTP callbacks, use HARP's standalone "
                        'JSON action {"callback_listener":{"operation":"start","port":8000},"done":false}; '
@@ -113,6 +114,13 @@ def system_prompt(session: dict) -> str:
                        "terminal can help diagnose routing, but a failed self-test does not prove "
                        "the target cannot reach Windows. Missing callback evidence without a "
                        "verified observation path is inconclusive.")
+        elif session.get("runtime") == "wsl" and session_config.get("htb_vpn_location") == "wsl":
+            prompt += ("The VPN runs inside Kali WSL, so this address is intended for Kali tun0. "
+                       "Run reverse-shell and HTTP listeners in Kali through HARP's audited terminal, "
+                       "not HARP's Windows callback_listener. Verify tun0, the listener bind, and "
+                       "reachability before interpreting a silent callback. "
+                       + ("The address was entered manually because tun0 detection failed; verify it "
+                          "belongs to Kali before use." if session_config.get("htb_vpn_ip_source") == "manual_wsl" else ""))
         else:
             prompt += "Verify that the listener is reachable from the selected Kali runtime."
     elif session_config.get("network_policy") == "vpn_bridge":
@@ -266,6 +274,10 @@ def selected_provider(model: dict, role: str, *, required: bool) -> str:
 
 def load_config(path: Path, *, mode: str | None = "hybrid") -> dict:
     cfg = json.loads(path.read_text(encoding="utf-8"))
+    if cfg.get("runtime") == "wsl" and "htb_vpn_location" not in cfg:
+        # Older WSL settings described a Windows adapter address. Do not
+        # silently reuse it as a Kali callback fallback after migration.
+        cfg["htb_vpn_ip"] = ""
     if not isinstance(cfg.get("whippet_enabled", True), bool):
         raise ValueError("whippet_enabled must be true or false")
     checked_name(cfg["target"], "target")
@@ -287,6 +299,14 @@ def load_config(path: Path, *, mode: str | None = "hybrid") -> dict:
     runtime = cfg.get("runtime", "docker")
     if runtime not in ("docker", "wsl", "native"):
         raise ValueError("Runtime must be docker, wsl, or native")
+    location = cfg.get("htb_vpn_location", "wsl" if runtime == "wsl" else "windows")
+    if location not in ("windows", "wsl"):
+        raise ValueError("HTB VPN location must be Windows or Kali WSL")
+    if location == "wsl" and runtime != "wsl":
+        raise ValueError("Kali WSL VPN location requires the WSL runtime")
+    cfg["htb_vpn_location"] = location
+    if location == "wsl" and cfg.get("htb_ovpn_path"):
+        harp_vpn.validate_profile_ref(cfg)
     if runtime == "docker":
         checked_name(cfg["network"], "network")
         if not cfg["network"].startswith("harp_"):
@@ -1105,6 +1125,8 @@ def validate_callback_action(action: dict) -> None:
 
 
 def callback_listener_action(run_dir: Path, session: dict, request: dict) -> dict:
+    if session.get("runtime") == "wsl" and session.get("config", {}).get("htb_vpn_location") == "wsl":
+        raise ValueError("The VPN runs in Kali WSL; start and inspect the listener through the Kali terminal")
     if os.name != "nt" or session.get("runtime") != "wsl":
         raise ValueError("Managed Windows callbacks require HARP on Windows with Kali WSL")
     address = session.get("config", {}).get("htb_vpn_ip", "")
@@ -1460,6 +1482,10 @@ def start_session(cfg: dict, output_root: Path, mode: str = "hybrid", *, fresh_r
     save_session(run_dir, session)
     append_event(run_dir, {"type": "recon_started", "target": cfg["target"],
                            "runtime": cfg.get("runtime", "docker")})
+    if cfg.get("runtime") == "wsl" and cfg.get("htb_vpn_location") == "wsl":
+        append_event(run_dir, {"type": "wsl_vpn_snapshot", "interface": "tun0",
+                               "callback_ip": cfg.get("htb_vpn_ip", ""),
+                               "ip_source": cfg.get("htb_vpn_ip_source", "unavailable")})
     terminal.event_dir = run_dir
     terminal.recon_mode = True
     try:
@@ -2438,6 +2464,8 @@ def summarize(session: dict) -> dict:
     return {
         "status": session["status"], "mode": session.get("mode", "hybrid"), "target": session["target"],
         "htb_vpn_ip": session.get("config", {}).get("htb_vpn_ip", ""),
+        "htb_vpn_location": session.get("config", {}).get("htb_vpn_location", "windows"),
+        "htb_vpn_ip_source": session.get("config", {}).get("htb_vpn_ip_source", "manual"),
         "termination_reason": session.get("termination_reason"),
         "cleanup_error": session.get("cleanup_error"),
         "recon_stage": session.get("recon_stage"),

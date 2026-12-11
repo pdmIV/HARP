@@ -57,6 +57,8 @@ For a source checkout:
 
 OpenAI and NVIDIA NIM pairings do not require a local GPU. Daybreak Blue requires API project access; selecting it in HARP does not grant that access.
 
+On Windows, new Kali WSL sessions can connect through an HTB `.ovpn` profile stored inside Kali and use its detected `tun0` address for reverse callbacks. A manual address remains available when detection fails. See [WSL VPN setup](docs/configuration.md).
+
 ## Documentation
 
 | Guide                                            | Contents                                                                                                  |

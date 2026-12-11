@@ -564,6 +564,8 @@ def run(run_dir: Path) -> None:
         context = {"target": session["target"], "objective": session["config"]["objective"],
                    "runtime": session.get("runtime", session["config"].get("runtime")),
                    "htb_vpn_ip": session["config"].get("htb_vpn_ip", ""),
+                   "htb_vpn_location": session["config"].get("htb_vpn_location", "windows"),
+                   "htb_vpn_ip_source": session["config"].get("htb_vpn_ip_source", "manual"),
                    "network_policy": session["config"].get("network_policy", "internal_lab"),
                    "workspace": session.get("workspace", "/workspace"),
                    "authorized_scope": session["config"].get("authorized_scope", []),
@@ -639,6 +641,16 @@ def run(run_dir: Path) -> None:
                     any((run_dir / name).exists() for name in (".stop_session", ".stop_local")))
             return request(path, body)
 
+        vpn_guidance = (
+            "When htb_vpn_location is wsl, the VPN terminates inside Kali WSL. Run callback "
+            "listeners inside Kali through its audited terminal and verify tun0 plus the listener "
+            "bind. Do not use the Windows callback_listener action. A manually entered address "
+            "is unverified until checked against Kali's interface. "
+            if session["config"].get("htb_vpn_location") == "wsl" else
+            "When runtime is wsl and the VPN is on Windows, the configured VPN address belongs to "
+            "Windows. Do not bind a Kali listener to it or assume WSL wildcard forwarding. For "
+            "HTTP callbacks, delegate the standalone callback_listener action, verify its Windows "
+            "bind address and port, then check delivery. Missing delivery is inconclusive. ")
         decision = oracle_decision(run_dir, cfg, effort, effort_source, oracle_request,
             {"model": model, "stream": False,
             "max_tokens": min(int(cfg.get("max_tokens", 1024)), 1024)
@@ -658,13 +670,7 @@ def run(run_dir: Path) -> None:
                 "For VPN reverse callbacks, use htb_vpn_ip from context as the operator's advertised VPN "
                 "address when set; it is not an authorized target. Never guess from a container, WSL, "
                 "or LAN interface. If unset in VPN mode, first delegate verification of the correct callback address. "
-                "When runtime is wsl and HARP runs on Windows, the configured VPN address belongs to Windows. "
-                "Do not author a Kali listener binding to it or assume a wildcard WSL bind forwards VPN traffic. "
-                "For HTTP callbacks, delegate a standalone callback_listener start action (port may be 0), "
-                "verify its returned Windows bind address and port. A Kali-to-Windows self-test through "
-                "HARP's terminal can diagnose routing, but a failed self-test does not prove the target "
-                "cannot reach Windows. Poll with callback_listener status and stop it afterward. "
-                "A failed bind or missing delivery is not a negative target test. "
+                + vpn_guidance +
                 "When a relevant image has been downloaded into the session Kali workspace and "
                 "proxy_image_input_available is true, delegate reading that exact file using read_image. "
                 "The proxy can also preserve relevant evidence using capture_file. Preserved image bytes "

@@ -126,6 +126,17 @@ nodes.get("runtimeSelect").handlers.change();
 assert.equal(nodes.get("networkPolicy").disabled, false);
 assert.match(html, /option value="native">Native Kali Linux/);
 assert.match(html, /id="htbVpnIp"/);
+assert.match(html, /id="ovpnFile"/);
+nodes.get("runtimeSelect").value = "wsl";
+nodes.get("runtimeSelect").handlers.change();
+nodes.get("htbVpnLocation").value = "wsl";
+nodes.get("htbVpnLocation").handlers.change();
+nodes.get("ovpnPath").value = "/home/kali/.local/share/harp/vpn/htb-0123456789abcdef01234567.ovpn";
+assert.equal(context.ui.configPayload().htb_vpn_location, "wsl");
+assert.equal(context.ui.configPayload().htb_ovpn_path, nodes.get("ovpnPath").value);
+nodes.get("ovpnPath").value = "";
+nodes.get("runtimeSelect").value = "docker";
+nodes.get("runtimeSelect").handlers.change();
 console.log("Runtime UI checks passed: native selection, direct network policy, Docker policy editing.");
 
 (async () => {
