@@ -10,11 +10,11 @@ Run the same target snapshot and objective under three modes:
 | `local-only` | Selected proxy model | Delegation; direct nonroot terminal disabled |
 | `hybrid` | Selected oracle delegates and reviews | Oracle and proxy terminal paths |
 
-The deterministic scan is identical in all modes. Fix the time limit, command limit, model quantization, context budget, and starting target state before comparing runs. Repeat each target and mode, and record target OS, difficulty, and a predeclared success criterion. Verify success outside the model's self report, then call `mark_success` immediately with a short evidence description or a hash. `finish_session` stops the clock and removes Kali. `mark_human_intervention` is for tactical hints only; approving a root command does not trigger it.
+The deterministic scan is identical in all modes. Record the provider, model ID, reasoning settings, and whether each run reused saved data. Hold the time limit, command limit, context budget, and starting target state constant across comparable runs. Repeat each target and mode, and record target OS, difficulty, and a predeclared success criterion. Verify success outside the model's self report, then call `mark_success` immediately with a short evidence description or a hash. `finish_session` stops the clock and closes managed helpers. The Kali installation and session workspace remain on disk. `mark_human_intervention` is for tactical hints only; approving a root command does not trigger it.
 
 Kali commands run as the selected nonroot user. Nmap scan behavior depends on that user's permissions and the selected Kali runtime.
 
-Each session stores elapsed time, wall time to verified success, active time to success excluding command-review waiting, review wait time, success before human tactical intervention, proxy input and output tokens reported by the selected provider, model latency, proxy step count, oracle action count, root approval count, and sampled Kali memory. `python harp.py report` prints one JSON record per run. A command review does not consume a proxy step or count as tactical human help. Use active time when comparing model performance; retain wall time for operational accounting. Codex plan token usage is left **unknown** unless you enter a trustworthy count with `record_oracle_usage`; HARP cannot infer plan usage or a marginal subscription price from its tool calls. Proxy token usage is marked incomplete if the selected provider omits usage fields.
+Each session stores elapsed time, wall time to verified success, active time to success excluding command-review waiting, review wait time, success before human tactical intervention, proxy input and output tokens reported by the selected provider, model latency, proxy step count, oracle action count, and root approval count. `python harp.py report` prints one JSON record per run. A command review does not consume a proxy step or count as tactical human help. Use active time when comparing model performance; retain wall time for operational accounting. Codex plan token usage is left **unknown** unless you enter a trustworthy count with `record_oracle_usage`; HARP cannot infer plan usage or a marginal subscription price from its tool calls. Proxy token usage is marked incomplete if the selected provider omits usage fields.
 
 ## Adaptive reasoning: preliminary Cicada results
 
@@ -76,14 +76,15 @@ Compared with the initial run, the latest run used 50.0% fewer proxy steps, 56.6
 
 ## Current limits
 
-- The demo target is a harmless HTTP service, not a penetration testing benchmark. The Windows lab workflow uses the general terminal and included protocol tools; one target run does not establish broad reliability across Windows environments.
+- The Cicada and Forest results describe individual runs. They do not establish a success rate across Windows environments.
+- WSL and native Kali do not report memory samples. A `null` value for `sampled_peak_kali_memory_mib` means no measurement was available. Older recordings can still show a peak if they include samples.
 - Root command approval depends on the Codex MCP tool policy loading in the Codex session. Inspect the approval prompt before using it. HARP's CLI refuses root commands.
 - Obsidian integration is Markdown export plus bounded keyword retrieval. A full retrieval study and automatic vault synchronization are future experiments.
 - There is no automatic Codex plan token or local GPU power measurement. Those fields must come from external measurements.
 
 ## Display estimates and measured comparisons
 
-The dashboard can reprice saved usage after a session. It uses current prices only for the matching provider and model, and preserves the original configuration, ledger, and historical per-call estimates. The CLI report reads the recorded session costs. Record the rate source and price date when using dashboard estimates in a report. See [pricing configuration](configuration.md#prices-entered-after-a-session).
+The **Cache and cost** tab can reprice saved usage after a session. It uses current prices only for the matching provider and model, and preserves the original configuration, ledger, and historical per-call estimates. The CLI report reads the recorded session costs. Record the rate source and price date when using dashboard estimates in a report. See [pricing configuration](configuration.md#prices-entered-after-a-session).
 
 The dashboard's oracle-only estimate holds the recorded workload fixed: it retains oracle work and reprices proxy input, cached input, cache writes, and output at oracle rates. Estimated savings are the difference from the combined Hybrid cost, shown in dollars and as a percentage of the oracle-only estimate. This is a token-price comparison. A measured comparison requires separate oracle-only runs with the same target snapshot and objective, since model behavior, token counts, cache hits, and success rates may differ.
 

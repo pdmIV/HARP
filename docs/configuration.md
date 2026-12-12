@@ -1,6 +1,6 @@
 # Configuration
 
-Use **Configuration → Configuration snapshots** to export saved settings from every tab to a portable JSON backup, preview a backup, and apply its settings. API keys are optional and excluded by default. Restore creates a recovery copy and requires sessions and HARP-managed models to be stopped. See [settings snapshots](settings-snapshots.md).
+Use [configuration snapshots](settings-snapshots.md) to export or restore saved settings. API keys are excluded by default. Before restoring, exit replay, stop active sessions, and wait for session jobs and dependency installation to finish. HARP creates a recovery copy before applying changes.
 
 [Home](../README.md) · [Setup](setup.md) · [Configuration](configuration.md) · [Running sessions](running-sessions.md) · [Host protection](host-protection.md) · [Evaluation](evaluation.md)
 
@@ -9,11 +9,23 @@ Use **Configuration → Configuration snapshots** to export saved settings from 
 | Tab | Configuration |
 | --- | --- |
 | Oracle model | Planner provider, model, endpoint, access program, pricing, cache lifetime, and cycle/delegation limits |
-| Proxy model | Worker provider, model, and prompt/reply limits |
-| API Keys | Encrypted imports for OpenAI, Z.AI, and NVIDIA NIM |
-| Configuration | Authorized target, Kali runtime, network, scan ports, Whippet, and resource limits |
+| Proxy model | Worker provider, model, pricing, and prompt/reply limits |
+| API Keys | Key import and storage status for OpenAI, Z.AI, and NVIDIA NIM |
+| Configuration | Target, Kali runtime, WSL VPN settings, scan ports, Whippet, limits, animations, and snapshots |
 
-For new Kali WSL sessions, **VPN runs on → Kali WSL tun0** is the default. Select an HTB `.ovpn` file and click **Store profile in Kali WSL**. HARP sends the profile directly to the selected Kali WSL user over stdin, stores it mode 600 under that user's HARP VPN directory, and saves only its Kali path in configuration. Click **Connect VPN in Kali WSL** before a run. HARP checks whether noninteractive `sudo` is available before launching OpenVPN. If Kali requires a sudo password, HARP displays the exact OpenVPN command for approval and then runs it as WSL root; you do not enter your password into HARP. HARP verifies the stored profile against its upload hash before either start. A session can connect automatically when noninteractive `sudo` works; otherwise, connect through Configuration and approve the command first. HARP does not run its command center as root or stop an existing `tun0` connection when a session ends.
+Use **Save oracle**, **Save proxy**, or **Save configuration** on the tab you changed. The sidebar shows the model selections for new sessions. Running and finished sessions keep their original configuration. Displayed [cost estimates](#prices-entered-after-a-session) can change when you save new rates.
+
+## Appearance
+
+Open **Appearance** in the top bar to choose **Light**, **Dark**, or **AMOLED Dark**. Under **Liquid glass**, choose a preset or adjust **Color tint** and **Glass opacity**. **Reset glass** restores the ocean tint (215°) and 62% opacity while keeping your color mode.
+
+Use **Configuration** → **Dashboard animations** to change motion and confetti. The browser saves these preferences as you change them. [Settings snapshots](settings-snapshots.md#export) include both appearance and animation preferences.
+
+## WSL VPN settings
+
+For new Kali WSL sessions, **VPN runs on → Kali WSL tun0** is the default. Select an HTB `.ovpn` file and click **Store profile in Kali WSL**. HARP sends the profile directly to the selected Kali WSL user over stdin, stores it mode 600 under that user's HARP VPN directory, and saves only its Kali path in configuration. Click **Connect VPN in Kali WSL** before a run. HARP checks whether noninteractive `sudo` is available before launching OpenVPN. If Kali requires a sudo password, HARP displays the exact OpenVPN command for approval and then runs it as WSL root; you do not enter your password into HARP. HARP checks the stored profile against its upload hash before launch. A session can connect automatically when noninteractive `sudo` works; otherwise, connect through Configuration and approve the command first. HARP does not run its command center as root or stop an existing `tun0` connection when a session ends.
+
+HARP can try the full executable path automatically under noninteractive sudo. If WSL cannot find OpenVPN by name after you approve a WSL root command, HARP asks **Try OpenVPN by its full path?** The changed command requires separate approval. Cancel if the profile or command differs from what you expect. See [host protection](host-protection.md) for the permission boundaries.
 
 Click **Detect tun0 IP** to inspect the current address. At each new session start, HARP reads the IPv4 address on Kali WSL `tun0` and gives that address to the oracle and proxy for reverse callbacks. **HTB VPN callback IP (manual fallback)** is used only when detection finds no unique address. Check a manually entered address against Kali before sending a callback. The callback address does not expand the authorized target scope. For this WSL VPN mode, run reverse-shell and HTTP listeners through HARP's Kali terminal; the Windows managed HTTP callback listener does not apply. The explicit **Windows VPN adapter** choice retains the prior Windows listener behavior for new sessions that use it. Existing session snapshots keep their recorded behavior. Native Kali users still enter their own tunnel address manually.
 
@@ -21,7 +33,7 @@ The `.ovpn` profile is not included in settings snapshots or exported sessions; 
 
 For an older WSL configuration without a VPN location setting, new sessions default to Kali WSL and clear the previous Windows adapter callback IP. Re-enter a manual fallback only after verifying it belongs to Kali. Saved sessions are unchanged.
 
-Save model changes with **Save oracle** or **Save proxy**. Save target/runtime changes with **Save configuration**. Settings apply to new sessions; existing sessions retain their recorded configuration. The sidebar shows selections for new sessions.
+## Saved reconnaissance
 
 Saved reconnaissance is reusable only when it contains valid service findings. Empty or malformed captures are skipped and startup scans afresh. If fresh reconnaissance still finds no open services, startup stops before any model request with a target availability, VPN/route and scan-coverage diagnostic. This result does not establish that the target has no services. New captures preserve scan coverage alongside service findings so reuse does not lose the completed sweep history.
 
@@ -31,11 +43,13 @@ In **Configuration → Whippet**, clear **Enable Whippet for new sessions** and 
 
 When disabled, HARP skips Whippet availability checks, omits its tool card and query history from oracle and proxy prompts, and rejects managed queries and recognized Whippet CLI commands before execution. The models are told to use other installed AD analysis tools. This does not disable BloodHound collection, SecLists, or other terminal tools. Re-enable it and save before the next session to restore the existing Whippet workflow. For an effectiveness comparison, use the same target starting state, model settings, budgets, and reconnaissance policy across repeated enabled and disabled runs; see [evaluation limits](evaluation.md#forest-repeated-hybrid-runs).
 
-## API keys
+## Research settings
 
 The **Oracle model** tab includes **Web research (experimental)** beneath adaptive reasoning. It defaults off. Set `oracle.web_search_enabled: true` for bounded public research in new sessions. CVE discovery uses the official CVE Search API without a key; general web research uses your Z.AI key regardless of oracle model provider. General-search charges are separate from inference. Both share the four-search session cap and two-read task limit. See [web research](web-research.md) for provider selection, caching and source handling.
 
-Use **API Keys** in the sidebar to manage OpenAI, Z.AI, and NVIDIA NIM credentials in one place. Select a provider in the shared import panel, paste its key (up to 4 KiB), and click the import button. The status panel on the right lists every provider: green for a saved key, amber for an active environment key, and red for a missing key. Status reflects key presence, not validated API access. Windows keys are encrypted with DPAPI in `.secrets`. Linux imports use unencrypted owner-only mode-600 files in a mode-700 `.secrets` directory. Reimport Windows keys when moving to Linux. Environment variables take precedence. The tab shows only whether a saved key exists or an environment key is active; it never retrieves or displays saved key values. Saving a key does not change model or session configuration or send model requests. Model discovery remains available beside oracle and proxy selection. The model-comparison panel has been removed.
+## API keys
+
+Use **API Keys** in the sidebar to manage OpenAI, Z.AI, and NVIDIA NIM credentials in one place. Select a provider in the shared import panel, paste its key (up to 4 KiB), and click the import button. The status panel on the right lists every provider: green for a saved key, amber for an active environment key, and red for a missing key. Status reflects key presence, not validated API access. Windows keys are encrypted with DPAPI in `.secrets`. Linux imports use unencrypted owner-only mode-600 files in a mode-700 `.secrets` directory. Reimport Windows keys when moving to Linux. Environment variables take precedence. The tab shows only whether a saved key exists or an environment key is active; it never retrieves or displays saved key values. Saving a key does not change model or session configuration or send model requests. Model discovery remains available beside oracle and proxy selection.
 
 ## Z.AI API / GLM
 
@@ -82,10 +96,6 @@ For prototype runs, **Remove the hosted oracle cycle limit** in **Oracle model**
 
 The command center logs **NIM planning** as soon as the oracle request starts and records response time when it returns. Mistral Large 4 can take well over a minute to produce a plan even with a compact prompt; HARP allows up to four minutes for its chat response. The selected Kali runtime uses its installed tools directly.
 
-New dashboard configurations offer Kali WSL on Windows and native Kali on Linux. Older saved configurations retain their original runtime. The dashboard does not automatically migrate them.
-
-
-
 ## Context management
 
 The proxy model receives the target, objective, structured reconnaissance, bounded HTTP probes, up to two changed terminal results in detail, an indexed summary of eight older distinct results, recent command names, and durable notes. When no result changed, the latest result remains as an anchor. A new API call is made for each step, so this summary is included on every call; the model can use `memory_query` to retrieve exact older evidence. HARP reuses the prepared summary until terminal evidence changes and trims excerpts to fit `local.max_input_tokens`. Raw output stays in `events.jsonl`; `Field Notes.md` is Obsidian readable. WSL can access Windows mounts.
@@ -104,7 +114,7 @@ OpenAI oracle and proxy requests place fixed instructions and deterministic reco
 
 For GPT-5.6 and later GPT families, HARP uses an explicit breakpoint after the stable prefix and explicit-only caching, so changing observations are not written to cache. The default cache lifetime is 30 minutes; each role can select 12 hours in the application. Older models use their native automatic caching without unsupported breakpoint or TTL parameters. Unknown/custom model IDs also use native defaults. Prefix length and model/API eligibility still determine whether caching occurs. OpenAI-compatible third-party endpoints must support these OpenAI parameters for recognized GPT models.
 
-The dashboard and session logs report cached input tokens and cache-write tokens separately. Enter each role's ordinary-input, cached-input, cache-write, and output prices in USD per million tokens. Cache-write prices are the total write rate, not an additional surcharge. Missing prices for used token categories produce an unknown estimate, not zero. For legacy models that do not report cache writes, that category is zero. Estimates are before credits, discounts, or complimentary daily allowances and are not a billing statement. Update rates when switching models or cache lifetime. HARP does not infer free-token eligibility or organization-wide quota remaining from individual responses.
+The dashboard and session logs report cached input tokens and cache-write tokens separately. For OpenAI and Z.AI, enter each role's ordinary-input, cached-input, cache-write, and output prices in USD per million tokens. The dashboard hides these fields for NVIDIA NIM. Cache-write prices are the total write rate, not an additional surcharge. Missing prices for used token categories produce an unknown estimate, not zero. For legacy models that do not report cache writes, that category is zero. Estimates are before credits, discounts, or complimentary daily allowances and are not a billing statement. Update rates when switching models or cache lifetime. HARP does not infer free-token eligibility or organization-wide quota remaining from individual responses.
 
 Context compaction still applies and can change a prefix. Caching does not retain omitted proxy history, expand the context window, or change HARP's target scope and command approvals.
 
@@ -114,13 +124,15 @@ OpenAI access errors are terminal for the current oracle operation; HARP does no
 
 ## Prices entered after a session
 
-Overview recalculates estimates from saved token counts using current configured prices when the provider and model match the recorded session. This also applies to replay, using only the usage revealed so far. Save prices in the model settings and the next dashboard refresh applies them to existing sessions. No new session or model request is needed.
+Open **Cache and cost** to review a saved run. After you save rates on a model tab, the dashboard recalculates estimates on refresh using the recorded token counts. The label **at current configured prices** identifies a recalculated role estimate. The session configuration, event log, and original per-call estimates stay unchanged.
 
-A recalculated estimate is labeled **at current configured prices**. The original configuration, per-call estimates, and event log remain unchanged. If the current configuration selects different models, HARP uses the session's saved rates or recorded estimates instead. Unknown usage or a missing price for a token category actually used keeps the estimate unavailable. Zero is a valid configured price. Estimates are before account credits or allowances.
+HARP matches the recorded provider and model together. It checks the same role first, then the other role if the first does not match. If the matching configuration has any rates, they replace the entire saved rate set for that role. HARP does not fill gaps from older rates. With no matching rates, HARP uses the session's rates or, if none were saved, the recorded per-call estimates.
+
+If an estimate is unavailable, check that the provider reported usage and that every token category used has a price. Enter `0` for a free category. A blank field means the price is unknown. Replay uses the prices available when you open it and counts only calls revealed by the playhead.
 
 ## Hybrid cost comparison
 
-Overview and replay show combined oracle and proxy cost, an oracle-only estimate, and estimated savings in dollars and percent. The comparison retains recorded oracle work and prices the proxy's recorded token counts at oracle rates, preserving ordinary input, cache reads, cache writes, and output separately. Percentage savings are `(oracle-only estimate - hybrid total) / oracle-only estimate * 100`.
+The **Cache and cost** tab shows combined oracle and proxy cost, an oracle-only estimate, and estimated savings in dollars and percent. The comparison retains recorded oracle work and prices the proxy's recorded token counts at oracle rates, preserving ordinary input, cache reads, cache writes, and output separately. Percentage savings are `(oracle-only estimate - hybrid total) / oracle-only estimate * 100`.
 
 This is a same-workload price comparison, not a measured oracle-only run. Actual oracle-only token usage, cache behavior, and task success may differ. Negative savings appear as extra cost and a higher-cost percentage. A zero oracle-only estimate has no defined percentage. Missing prices or usage keep the comparison unavailable, and non-Hybrid sessions show their total without hybrid savings. In replay, the comparison follows the usage revealed by the playhead.
 

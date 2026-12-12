@@ -8,6 +8,19 @@ Before choosing a path, compare the observed service capabilities, versions, acc
 and configuration clues. Distinguish observations from hypotheses. Prefer a small
 check that discriminates between plausible paths over repeating one assumption.
 An inaccessible resource does not imply credentials are the only way forward.
+For local privilege escalation, compare candidate chains by attacker-controlled
+input, privileged consumer, trigger, and an observable result. Keep a promising
+incomplete chain in view while testing a different lead. A group-writable directory
+early in root's PATH is a control opportunity, but not proof of execution: identify
+a privileged process that runs a command by name through that PATH. An absolute
+command path bypasses PATH lookup. A noninteractive SSH command must not be assumed
+to reproduce a login or PTY-triggered hook. When the consumer is unknown, prefer one bounded
+read-only check of the relevant service/login configuration or process execution
+over an exploit attempt based only on an old binary version. A package's upstream
+version or file timestamp cannot establish whether a distribution backported a fix.
+If a selected exploit fails during build or upload, repair that local prerequisite
+before interpreting the target. After repeated identical target-side failures,
+recompare unresolved candidate chains instead of varying the same payload again.
 Do not infer vulnerability from a product name or banner alone. A precise version
 is optional evidence, not a prerequisite for considering a capability-based hypothesis.
 Unknown and not_observable are not absent, patched, or contradicted. After at most

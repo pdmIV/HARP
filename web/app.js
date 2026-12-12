@@ -821,6 +821,15 @@
     if (kind === "research_query_refined") return ["CVE query refined", "Zero results; one broader feature query uses another search slot", event.query || ""];
     if (kind === "research_refinement_skipped") return ["CVE refinement skipped", (event.reason || "budget exhausted").replaceAll("_", " "), ""];
     if (kind === "oracle_research_turn") return ["Oracle research allowance", `Research turn ${event.count} / 16; execution cycles preserved`, ""];
+    if (kind === "oracle_poc_lookup_turn") return ["Local PoC lookup allowance", `Lookup turn ${event.count} / 6; execution cycles preserved`, ""];
+    if (kind === "oracle_poc_lookup_rejected") return ["Local PoC lookup returned to oracle", event.detail || "Lookup rejected", ""];
+    if (kind === "oracle_poc_lookup_result") {
+      const result = event.result || {};
+      if (result.status === "source") return ["Exploit-DB PoC inspected", `EDB ${result.edb_id} · read-only source page${result.next_offset != null ? " · more available" : ""}`,
+        `${result.path || ""}\nSHA-256: ${result.sha256 || ""}\n\n${result.excerpt || ""}`];
+      return ["Local Exploit-DB lookup", `${result.status || "unknown"} · ${result.total_matches ?? 0} local matches`,
+        (result.results || []).map(row => `EDB ${row.edb_id || "?"} · ${row.title || ""}\n${row.path || ""}`).join("\n\n") || result.reason || ""];
+    }
     if (kind === "oracle_decision_checkpoint") return ["Oracle decision checkpoint", `Review ${event.phase?.replaceAll("_", " ") || "new capability"} before the next action`, ""];
     if (kind === "oracle_decision_checkpoint_choice") return ["Oracle checkpoint choice", `${event.choice?.replaceAll("_", " ") || "unknown"} · ${event.phase?.replaceAll("_", " ") || "capability"}`, event.research_decision || ""];
     if (kind === "oracle_source_application") return ["Public source applied to a test", event.status || "unknown", event.reason || (event.source_ids || []).join(", ")];

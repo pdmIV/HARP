@@ -5,7 +5,9 @@ use `sudo -v` then `harp-ai deps --runtime native` on Kali, or
 `harp-ai deps --runtime wsl --distro kali-linux --user kali` on Windows.
 See [package installation](packaging.md) for pipx setup and distribution builds.
 
-Windows uses Kali WSL. For native Kali, run setup as your ordinary user from a Kali terminal:
+## Native Kali Linux
+
+For a source checkout, run setup as your ordinary user from a Kali terminal in the repository root.
 
 ```bash
 sudo -v
@@ -15,25 +17,17 @@ python3 scripts/install_dependencies.py --runtime native --check
 
 Native terminal setup elevates only apt with noninteractive sudo after `sudo -v`, then installs pipx tools as the current user. The dashboard instead uses Kali's system authentication dialog (polkit) for the apt stage, so the password never passes through HARP's web page. If no system dialog is available, use the terminal commands above. Open a new login shell afterward. No hypervisor-specific configuration is required. See [native Kali setup](setup.md#native-kali-linux).
 
-The web command center checks the saved Kali runtime in the background. If tools
-are missing, incompatible, or the runtime cannot be reached, click the dependency
-warning to open a centered setup pane. Review the saved settings, then click **Install dependencies**. The pane shows live output and a green
-success message only after installation and offline checks pass. Click **Done**
-to close it. It stays closed on subsequent dashboard refreshes.
+## Dashboard checks
 
-Use **Recheck** after installing tools outside HARP. Successful offline checks
-are cached for up to 12 hours across dashboard restarts, keyed to the selected
-runtime/user and the check script. Recheck bypasses that cache. Checks do not
-contact lab targets. Save runtime
-changes in Configuration before opening setup. Installation is unavailable while
-a session is active, and new sessions cannot start during installation. Errors
-remain visible with the installer output so you can resolve them and retry.
+The command center checks the saved Kali runtime in the background without contacting lab targets. Save runtime changes in **Configuration** first. If the dashboard reports missing tools or cannot reach Kali, open the warning to review the details. **Recheck** requests a fresh check after you make changes outside HARP.
 
-Run these commands from the HARP repository root in PowerShell, before starting
-a lab session. Install Python 3.10 or newer on Windows and prepare your chosen
-Kali runtime first. HARP's host Python needs no pip packages.
+On restart, HARP can reuse a saved result that matches the runtime, WSL distribution and user where applicable, and the versions of the check and installer scripts. It accepts a **ready** result less than 12 hours old or a **warning** less than five minutes old. A missing, unreadable, or outdated cache triggers a background check. The file is `.dependency-check-cache.json` in the [HARP data directory](packaging.md#terminal-commands-and-saved-data).
+
+Choose **Install dependencies** to watch the installer output. The pane reports success only after installation and offline verification pass. Click **Done** to close it. HARP blocks installation during active sessions and blocks new sessions during installation.
 
 ## Existing Kali WSL
+
+For a Windows source checkout, install Python 3.10 or newer and prepare Kali WSL. Run the following command in PowerShell from the repository root. HARP uses the Python standard library on the host.
 
 Use the exact distribution and nonroot user you will select in HARP:
 

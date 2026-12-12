@@ -2,15 +2,9 @@
 
 [Home](../README.md) · [Setup](setup.md) · [Configuration](configuration.md) · [Running sessions](running-sessions.md) · [Host protection](host-protection.md) · [Evaluation](evaluation.md)
 
-## Recovery after a host interruption
-
-For sessions started in the command center or through HARP's MCP server, HARP records which process owns the run and updates a heartbeat while that process is alive. After a computer crash, forced shutdown, or controller crash, start HARP again. It detects owned sessions whose heartbeat stopped, marks them **finished** with `termination_reason: host_interrupted`, and retains their recorded commands, artifacts, and logs. The recorded duration ends at the last heartbeat, so offline time is not counted as assessment time. A verified success remains recorded; HARP does not infer success from unfinished work.
-
-Recovery requests a stop and cleans up a managed Whippet process if one is recorded. Kali WSL and native Kali workspaces remain on disk. Cleanup failures are saved as `cleanup_error` in the session and do not erase evidence. A live owner process is left alone even if its heartbeat is momentarily late. A hard crash cannot run cleanup at the instant it occurs; recovery takes place on the next command-center or MCP-server launch. Sessions created before ownership tracking or through standalone CLI commands are not automatically finalized, because those commands intentionally return while the session remains active.
-
 ## Start with a hosted oracle
 
-1. Launch `python harp_web.py` from the repository root.
+1. Launch `harp-ai` from an installed package or `python harp_web.py` from the repository root.
 2. Import credentials in **API Keys**.
 3. Select OpenAI, Z.AI, or NVIDIA NIM in **Oracle model**, load models, choose one, and save.
 4. Configure and save the worker in **Proxy model**.
@@ -27,13 +21,29 @@ Launch the local web command center from PowerShell:
 python harp_web.py
 ```
 
-The launcher opens a browser on `127.0.0.1:8765`. Codex can launch it through `launch_control_center`; the direct Python command remains available. The control API requires a private token held in that browser tab; other pages cannot control HARP merely by reaching localhost. The interface has light, dark, and AMOLED Dark themes, responsive layouts, and side navigation for Overview, Verbose, Flags, Artifacts, Oracle model, Proxy model, API Keys, and Configuration.
+The launcher opens the dashboard on `127.0.0.1:8765` by default. Keep the launch URL private. The browser tab holds a token that authorizes control requests. Codex can open the same dashboard through `launch_control_center`.
 
-**Overview** follows each session's event log, showing deterministic recon, explicit oracle plan updates, delegated objectives, proxy model actions and short stated reasons, terminal output, approvals, and outcomes. It also shows elapsed time, model calls, terminal calls, token usage, and flag progress. Codex's private reasoning is not available to the app; the project MCP tool `record_oracle_plan` publishes a concise operator-facing plan, and [AGENTS.md](../AGENTS.md) tells Codex to use it when the strategy changes.
+### Dashboard navigation
 
-At startup, HARP checks common SecLists directories inside the selected Kali runtime without contacting the target. It records availability, the discovered absolute path and top-level categories in the session snapshot for the hosted oracle, proxy model and Codex inspection. SecLists is optional; discovery does not install it or start a guessing task. The model should inspect an exact file and keep use bounded to its objective.
+Use the top bar to switch sessions, save or import a ZIP, start replay, or change [Appearance](configuration.md#appearance). The sidebar changes what you see for the selected session.
 
-The **Stop session** button requests a stop after the current command and ends the active run. Kali workspaces remain on disk. Finished sessions can be deleted from the Outcome card or session list; deletion permanently removes the HARP session record, logs, artifacts, and captured files. It does not remove a Kali workspace. The configured proxy step limit applies afresh to each delegation from an oracle plan including when unlimited oracle execution is selected. Cumulative proxy steps and model calls remain session statistics.
+| View | What it shows |
+| --- | --- |
+| **Overview** | Live activity, current strategy, approvals, elapsed time, terminal calls, proxy model calls and tokens, flags, and outcome |
+| **Verbose** | Recorded commands and output, phase details, and model stream progress. Filter by event type or turn off **Follow latest** to read earlier entries. |
+| **Cache and cost** | Input and cache usage by model, combined estimated cost, and the [Hybrid comparison](configuration.md#hybrid-cost-comparison) |
+| **Flags** and **Artifacts** | Captured values, saved evidence, and file previews. Opening **Flags** acknowledges new captures. |
+| **Attack Surface** | Recorded services, capability status, prerequisites, and expandable evidence excerpts |
+
+The four [settings tabs](configuration.md#application-tabs) control model choices, API keys, and defaults for new sessions. The sidebar model labels reflect those defaults. A saved session keeps the model choices recorded when it started.
+
+### Session activity and outcomes
+
+At session startup, HARP checks common SecLists directories inside the selected Kali runtime without contacting the target. It records availability, the discovered absolute path and top-level categories in the session snapshot for the hosted oracle, proxy model and Codex inspection. SecLists is optional; discovery does not install it or start a guessing task. The model should inspect an exact file and keep use bounded to its objective.
+
+The **Stop session** button applies to the running session even if you are viewing a saved one. It requests a stop after the current command. The manual outcome button still reads **Finish & remove Kali**. It ends the session and leaves Kali and its workspace in place.
+
+The proxy step limit resets for each delegation, even when the oracle cycle limit is off. Session statistics still count all proxy steps and model calls.
 
 **Flags** shows the actual `user.txt` and `root.txt` values. An alert blinks in the side navigation while a newly captured flag is unseen, and opening Flags acknowledges it. A successful file-reading command that names exactly one flag file and returns a line containing only one 32-character hexadecimal value is captured automatically, including NetExec's service/host-prefixed stdout. Evil-WinRM terminal control sequences are stripped before matching. A transcript can capture both flags when separate echoed file-reading commands each have one unambiguous value; HARP does not guess their order from two bare hashes. When both flags have terminal evidence, HARP timestamps verified success, stops delegation, and finishes the session automatically. The timer stops and a green celebration dialog appears. Other flag formats can be recorded with the evidence-backed `record_artifact` MCP tool.
 
@@ -43,15 +53,17 @@ Z.AI oracle and proxy requests use [JSON output mode](https://docs.z.ai/guides/c
 
 **Artifacts** shows credentials, document excerpts, flags, and other evidence with source commands. Values are visible in full. The proxy model may nominate an artifact, but HARP records it only when its exact value appears in terminal or deterministic HTTP probe output. When a credential proposal bundles several observed `KEY=value` fields, HARP separates and records only individually evidenced password, token, key, secret, or hash values. Codex can use `record_artifact` for an evidence-backed item it identifies. For a regular file under the session's Kali workspace, `capture_document` preserves up to 8 MiB through the selected runtime, records a text preview and SHA-256, and adds a download button to the panel. Binary files are available as downloads and are not rendered inline. Artifact proposals are checked against existing evidence and again after their accompanying command completes, so matching evidence is registered before the next model request. The dashboard displays registered artifacts on its next live poll (normally within 1.3 seconds).
 
+See [image evidence](image-evidence.md) for PNG and JPEG previews, capture limits, and verification rules.
+
 **Oracle model** and **Proxy model** each support NVIDIA NIM, Z.AI, and OpenAI. The proxy settings include prompt and reply token caps. **Configuration** sets the runtime and session defaults. When an older configuration used Codex via MCP or Unsloth for a model role, that selector opens empty. Select and save a hosted replacement before starting a session that uses the role.
+
+### Command line
 
 The command center handles pending root approvals. When issuing an MCP root request, the existing exact-command approval rules also apply.
 
 ```powershell
 python harp.py start --mode hybrid
 python harp.py inspect runs\SESSION_DIRECTORY
-python harp.py exec runs\SESSION_DIRECTORY "curl -i http://target:8000/"
-python harp.py delegate runs\SESSION_DIRECTORY "Inspect the discovered HTTP service" --steps 5
 python harp.py finish runs\SESSION_DIRECTORY --success unknown
 ```
 
@@ -69,31 +81,34 @@ For VPN targets, the full TCP sweep uses a bounded, moderate packet rate. If it 
 
 ## Hack The Box through the VPN
 
-Windows uses Kali WSL. To run HARP inside Kali itself, select **Native Kali Linux** and follow [native setup](setup.md#native-kali-linux). Connect the VPN inside that Kali environment or provide a route from it to the target. Native sessions use the current nonroot user and have no hypervisor dependencies. The **VPN / direct Kali network** policy applies to both WSL and native Kali; it retains the configuration value `vpn_bridge` for compatibility. HARP does not enforce a network sandbox.
+Windows uses Kali WSL. To run HARP inside Kali itself, select **Native Kali Linux** and follow [native setup](setup.md#native-kali-linux). Connect the VPN inside that Kali environment or provide a route from it to the target. Native sessions use the current nonroot user and have no hypervisor dependencies. The dashboard saves `network_policy` as `vpn_bridge` for both runtimes. There is no separate network policy selector. HARP does not enforce a network sandbox.
 
-When the VPN runs in Kali WSL, HARP detects the `tun0` IPv4 address at session start and the proxy runs listeners in Kali through the session terminal. Confirm the listener bind and callback route before interpreting silence. The optional Windows VPN adapter setting retains the older Windows managed HTTP callback listener: its standalone `callback_listener` action starts, checks, or stops a listener on Windows. That listener receives HTTP requests only and cannot receive a raw TCP reverse shell. See [WSL VPN setup and manual fallback](configuration.md).
+When the VPN runs in Kali WSL, HARP detects the `tun0` IPv4 address at session start and the proxy runs listeners in Kali through the session terminal. Confirm the listener bind and callback route before interpreting silence. The optional Windows VPN adapter setting retains the older Windows managed HTTP callback listener: its standalone `callback_listener` action starts, checks, or stops a listener on Windows. That listener receives HTTP requests only and cannot receive a raw TCP reverse shell. See [WSL VPN settings](configuration.md#wsl-vpn-settings).
 
-1. For Kali WSL, choose **VPN runs on → Kali WSL tun0** in Configuration, upload the authorized `.ovpn` profile, and connect from the dashboard or start a session to connect automatically. If noninteractive sudo is unavailable, start the stored profile manually in Kali and use **Detect tun0 IP** to confirm the address.
-2. Set the exact authorized target IP and start a Hybrid session. A successful scan of the expected target service is the connectivity check. If the scan finds nothing, verify VPN routing and target state before delegating.
+## Recovery after a host interruption
 
-Kali networking does not enforce the target IP; the target name, prompts, and experiment procedure define the authorized scope. Use only environments you are authorized to test.
+For sessions started in the command center or through HARP's MCP server, HARP records which process owns the run and updates a heartbeat while that process is alive. After a computer crash, forced shutdown, or controller crash, start HARP again. It detects owned sessions whose heartbeat stopped, marks them **finished** with `termination_reason: host_interrupted`, and retains their recorded commands, artifacts, and logs. The recorded duration ends at the last heartbeat, so offline time is not counted as assessment time. A verified success remains recorded; HARP does not infer success from unfinished work.
+
+Recovery requests a stop and cleans up a managed Whippet process if one is recorded. Kali WSL and native Kali workspaces remain on disk. Cleanup failures are saved as `cleanup_error` in the session and do not erase evidence. A live owner process is left alone even if its heartbeat is momentarily late. A hard crash cannot run cleanup at the instant it occurs; recovery takes place on the next command-center or MCP-server launch. Sessions created before ownership tracking or through standalone CLI commands are not automatically finalized, because those commands intentionally return while the session remains active.
+
+## Recorded Sessions Picker
+
+Open **Recorded Sessions Picker** in the top bar. The **Sessions** dialog lists active and finished runs. Choose a row to close the dialog and load that session. **Refresh** updates the list. **Close** keeps your current selection.
+
+| Indicator | Meaning |
+| --- | --- |
+| **(upload)** | HARP imported this run from a session ZIP. |
+| **!** | An approval is pending or new flags are unseen. Hover over the symbol for the reason. |
+| Gold or yellow check | One flag was captured. |
+| Red check | Both flags were captured. |
+
+To delete a finished run, click the **x** labeled **Delete session and logs** beside its row and confirm the deletion. This permanently removes the local session record, logs, artifacts, and captured files. It leaves the Kali workspace, separate cache, and exported ZIPs intact. Use **Save session** first if you need an archive.
 
 ## Activity status and cost display
 
-Session clicks immediately start a refresh, canceling any older dashboard request.
-Startup preloads the ten newest completed session overviews using two background
-requests at a time. Prefetch does not mark flags or success dialogs viewed. Full
-terminal histories load when a session is selected. Recently viewed completed
-sessions display from a browser cache while their metadata refreshes. The cache
-holds at most twenty views with a 32 MB estimated serialized-data budget; large
-event histories fall back to overview-only entries. It evicts unviewed prefetch
-entries first, then the least recently viewed sessions, while protecting the
-selected session. Sidebar cards keep their DOM elements across polling to retain
-hover/focus. All saved sessions remain listed, including more than 100; a bounded
-server metadata index avoids repeatedly parsing their complete JSON files.
-HARP reuses unchanged session JSON and activity parsing
-on the server; file changes invalidate these caches. Flags, acknowledgment state,
-and prices are still refreshed from the server.
+The dashboard preloads summaries for up to ten recent finished sessions, two at a time. This does not acknowledge flags or success dialogs. Selecting a session loads its event history and refreshes its status. If you switch again, the dashboard cancels the previous request.
+
+The browser keeps up to 20 completed views within an estimated 32 MB budget. Large histories may need to reload. Evicting a view only frees browser memory. The picker still lists saved runs on disk, and the server refreshes its metadata when the underlying files change.
 
 The success dialog is acknowledged when displayed. HARP saves this per session,
 so viewing that session in a later web UI instance or another browser does not
@@ -118,18 +133,16 @@ The event-stream status uses a steady dot and one of three labels:
 
 The dot and label stay steady during dashboard refreshes. The indicator does not blink to imply activity in a saved session.
 
-The **Cache and cost** panel shows oracle and proxy estimates, their combined total, an oracle-only estimate for the same recorded workload, and estimated Hybrid savings in dollars and percent. Prices saved after a run apply on the next refresh when the configured provider and model match. Replay costs follow the playhead. See [late pricing](configuration.md#prices-entered-after-a-session) and [Hybrid cost comparison](configuration.md#hybrid-cost-comparison) for the calculation, unknown-price handling, and assumptions. Historical per-call estimates in the event stream remain as originally recorded.
+The **Cache and cost** tab shows oracle and proxy estimates, their combined total, an oracle-only estimate for the same recorded workload, and estimated Hybrid savings in dollars and percent. Prices saved after a run apply on the next refresh when the configured provider and model match. Replay costs follow the playhead. See [late pricing](configuration.md#prices-entered-after-a-session) and [Hybrid cost comparison](configuration.md#hybrid-cost-comparison) for the calculation, unknown-price handling, and assumptions. Historical per-call estimates in the event stream remain as originally recorded.
 
 ## Replay a saved session
 
-Relevant downloaded PNG/JPEG files can be preserved and previewed in **Artifacts**. With a Z.AI GLM 5.3 Flash proxy, the oracle can delegate reading the actual image pixels. See [image evidence](image-evidence.md) for the capture actions, limits, and verification rules.
-
-Select a finished session in the sidebar and click **Replay saved session** in the top bar. Replay loads the saved event log and opens at the beginning, paused. No target commands, model requests, or Kali startup are needed.
+Open **Recorded Sessions Picker**, select a finished session, then click **Replay saved session** in the top bar. Replay loads the saved event log and opens at the beginning, paused. No target commands, model requests, or Kali startup are needed.
 
 - **Play / Pause** controls playback. **Restart** returns to the beginning, paused.
 - **Speed** offers 1× through 32× playback. **Shorten idle gaps** compresses long waits to three seconds of session time before the next event. Turn it off for the original pacing.
 - Drag the timeline to seek. **Next finding** skips to the next oracle plan, artifact, newly detected flag, or session finish.
-- Overview, Verbose, Flags, and Artifacts show only the evidence revealed by the playhead. Rewinding removes later findings from the display. Successful runs end with the green completion dialog.
+- **Overview**, **Verbose**, **Flags**, **Artifacts**, **Attack Surface**, and **Cache and cost** follow the playhead. Rewinding removes later findings from the display. Successful runs end with the green completion dialog.
 - **Exit replay** returns to the saved session view. Selecting another session also exits replay.
 
 The sticky playback bar and status badge identify the display as a recorded replay. The elapsed clock shows original session time, including when waits are shortened. Session controls and write requests are disabled during replay. Playback does not acknowledge flags, change the artifact registry, or alter the original outcome or logs.
@@ -140,6 +153,8 @@ Replay recognizes terminal-backed flags using the current detector, including Ne
 
 Select a **finished** session and click **Save session** in the top bar to download a ZIP containing its complete HARP session directory: the session record, event log, artifact registry, captured files, and other session files. Active sessions must be finished first so the archive has a stable outcome. The ZIP can contain credentials, flags, and target evidence; handle it as private assessment data.
 
-Click **Import session** and choose a HARP session ZIP. HARP validates the archive and adds the saved run under a new local session ID. The sidebar shows **(upload)** next to the target IP so it is distinguishable from a run made on this installation. Select it to inspect evidence or replay it. Import does not start Kali, contact the target, or call a model. The imported copy can be deleted like any other finished session; the source ZIP is unaffected.
+Click **Import session** and choose a trusted HARP session ZIP. HARP checks the archive structure, assigns a new local session ID, and selects the imported copy. Look for **(upload)** in **Recorded Sessions Picker**. Import leaves the source ZIP unchanged and makes no target or model requests.
 
-Archives include a small `harp-session.json` manifest with a separate archive format version. The importer currently accepts format 1, limits compressed uploads to 512 MiB and extracted data to 1 GiB, and rejects unsafe paths and symbolic links. See [versioning](versioning.md).
+**Imported data can outlive the session.** A valid completed or reused reconnaissance snapshot can populate `runs/_recon_cache` or replace an older matching entry. A cache update can fail without preventing replay. Deleting the imported session leaves that separate cache in place. Archive validation cannot establish whether the recorded evidence is accurate.
+
+Archives include a small `harp-session.json` manifest with a separate archive format version. The importer currently accepts format 1, limits compressed uploads to 512 MiB, individual files to 256 MiB, and total extracted data to 1 GiB, and rejects unsafe paths and symbolic links. See [versioning](versioning.md).

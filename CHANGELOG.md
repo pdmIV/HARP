@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Resolve local Exploit-DB source files from SearchSploit JSON results and accept numeric EDB IDs. Strengthen oracle privilege escalation planning around writable PATH directories, actual privileged command resolution, login triggers, and backported fixes.
+- Let hosted oracles query the selected Kali runtime's local SearchSploit catalogue by CVE or product/mechanism, then read a bounded PoC source page by Exploit-DB ID before building a target check. Retain results in the session and keep lookups separate from public research and execution budgets.
+- Move session selection and deletion to **Recorded Sessions Picker** in the top bar. Show flag counts and pending alerts in the picker. Move model usage, pricing, and Hybrid comparisons to **Cache and cost**.
+- Add tint and opacity controls to **Appearance** and include them in settings snapshots. Retire Codex via MCP and Unsloth from the model selectors. The separate MCP adapter remains available.
+- Reuse unchanged session data during dashboard refreshes and calculate replay costs incrementally. Saved usage and original per-call estimates remain unchanged.
+- Keep uploaded VPN profiles in Kali WSL. Require separate review when a previously approved OpenVPN command changes to use the full executable path.
+- Allow imported session archives to update the separate cache with a newer valid snapshot. Deleting a recording leaves the cache and Kali workspace intact.
 - Index recon hostnames and share the identity-probe port budget across recent candidates. Run bounded HTTP and initial SMB probes concurrently, skipping RID enumeration only after two transport failures. Send changed proxy evidence in detail with a compact indexed history and exact older-result lookup.
 - Retire the unused runtime and its installation, UI, package, and example assets. Reuse fingerprinted offline dependency checks across dashboard restarts, and avoid a duplicate full-port reconnaissance sweep while checking only AD ports the first sweep did not report open.
 - Preserve individually evidenced passwords and keys when a proxy bundles several `KEY=value` fields into one credential proposal. Distinguish reasoning-only oracle exhaustion from a truncated answer: lower effort for the former, allow a larger reply for the latter, and stop repeated failures. Add a configurable Z.AI no-answer watchdog without reducing the configured token allowance.

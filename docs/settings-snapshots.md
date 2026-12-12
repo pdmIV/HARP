@@ -1,13 +1,13 @@
 # Configuration snapshots
 
-Open **Configuration → Configuration snapshots** to save or restore the application settings as a separate portable JSON file.
+Open **Configuration** → **Configuration snapshots** to save or restore settings as a JSON file. To move a finished run and its evidence, use a [session ZIP](running-sessions.md#portable-session-archives) instead.
 
 ## Export
 
 Save any changes in the model, oracle, and configuration tabs first, then click **Export saved settings**. The downloaded `harp-settings-<timestamp>.json` contains:
 
 - The complete saved configuration, including advanced fields not displayed in the forms, authorized scope, runtime, WSL distribution/user, model choices, API endpoints, cache settings, prices, budgets, and experimental toggles.
-- Current interface preferences: theme, experiment mode, replay speed, idle-gap shortening, refresh-reconnaissance choice, and the API-key provider selected in the import dropdown.
+- Browser preferences include the [color mode, tint, glass opacity, and animation mode](configuration.md#appearance), experiment mode, replay speed, idle-gap shortening, refresh-reconnaissance choice, and selected API-key provider.
 
 Export uses the configuration saved on the server plus the interface preferences currently selected in your browser. Unsaved form edits are not included. Save tab changes before exporting. Commands, delegated task drafts, search/filter text, the current tab, selected session, and replay position are transient views rather than saved application settings.
 
@@ -15,13 +15,15 @@ API keys are excluded by default. Select **Include saved API keys in the backup*
 
 ## Restore
 
-1. Stop active and reconnaissance sessions. Finish dependency installation. Exit recorded replay before using the snapshot controls.
+1. Stop active and reconnaissance sessions. Wait for session jobs and dependency installation to finish. Exit recorded replay before using the snapshot controls.
 2. Click **Choose backup file** and select a version-1 HARP settings snapshot. Files are limited to 48 KiB. Unsupported formats, malformed JSON, invalid settings, nonfinite values, and invalid included key data are rejected.
 3. Review the summary and expand **All settings in this backup** for the complete configuration and interface preferences. Key values are not shown.
 4. If the backup contains keys and you want to import them, select **Also restore the API keys included in this file**. This is off by default. Otherwise current keys are preserved.
 5. Click **Apply backup settings**. HARP validates again, creates a pre-restore backup, replaces the saved configuration, refreshes the form controls, and applies the interface preferences. No model, session, network scan, installation, or root command is started.
 
 Restoration replaces the configuration rather than merging it with the current file. Settings absent from the backup use application defaults; old advanced settings do not silently survive. Included API keys are imported through the normal platform-specific storage: Windows DPAPI or owner-only Linux files. Providers absent from the key map retain their current keys; restoring a backup does not delete credentials. Environment keys continue to take precedence over imported keys.
+
+A snapshot records the configured WSL VPN profile path. It does not copy the `.ovpn` file or credentials embedded in that file.
 
 Runtime selections are preserved exactly. A WSL backup applied on native Kali still selects WSL until you change it. Review runtime-specific paths, distribution/user, target, and available models when moving between machines. Snapshot restoration does not verify API account access or reproduce external machine configuration.
 

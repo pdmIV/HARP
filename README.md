@@ -2,9 +2,9 @@
 
 <p align="center"><a href="https://peter-mora-iv.gitbook.io/harp-docs">https://peter-mora-iv.gitbook.io/harp-docs</a></p>
 
-HARP is a hierarchical AI-agent penetration-testing prototype for authorized labs. An oracle reviews deterministic reconnaissance and delegates objectives to a proxy model. HARP validates proposed commands, executes them through a logged Kali runtime, and records terminal evidence, artifacts, and outcomes. Hosted oracles can plan and delegate automatically; Codex operates through the HARP MCP tools.
+HARP is a hierarchical AI-agent penetration-testing prototype for authorized labs. An oracle reviews deterministic reconnaissance and delegates objectives to a proxy model. HARP validates proposed commands, executes them through a logged Kali runtime, and records terminal evidence, artifacts, and outcomes. The dashboard uses hosted models for both roles. Codex can connect separately through the optional [MCP adapter](docs/setup.md#optional-mcp-access).
 
-The current version is **v0.6.0** (research alpha). The Overview wordmark and `python harp.py --version` show the installed version. See [versioning](docs/versioning.md) for the release and session archive formats.
+The current version is **v0.6.0** (research alpha). Check the Overview wordmark or run `harp-ai --version` to confirm your installed version. See [Unreleased changes](CHANGELOG.md#unreleased) for updates in the source tree. [Versioning](docs/versioning.md) explains the release and archive formats.
 
 For complex work, a hosted oracle can provide an exact implementation for the proxy to execute, and the proxy can request oracle help when it encounters a blocker. Z.AI GLM-5.3 and GLM-5.3-Flash sessions can use configurable oracle evidence depth and larger token ceilings; see [GLM configuration](docs/configuration.md#zai-api--glm) for practical starting settings.
 
@@ -55,9 +55,15 @@ For a source checkout:
 3. Import credentials in **API Keys**, select models in **Oracle model** and **Proxy model**, and save your target and Kali runtime in **Configuration**.
 4. Follow [Running sessions](docs/running-sessions.md) to configure models and start a run.
 
-OpenAI and NVIDIA NIM pairings do not require a local GPU. Daybreak Blue requires API project access; selecting it in HARP does not grant that access.
+Hosted inference with OpenAI, Z.AI, or NVIDIA NIM requires no local GPU. Daybreak Blue requires API project access; selecting it in HARP does not grant that access.
 
-On Windows, new Kali WSL sessions can connect through an HTB `.ovpn` profile stored inside Kali and use its detected `tun0` address for reverse callbacks. A manual address remains available when detection fails. See [WSL VPN setup](docs/configuration.md).
+On Windows, new Kali WSL sessions can connect through an HTB `.ovpn` profile stored inside Kali and use its detected `tun0` address for reverse callbacks. A manual address remains available when detection fails. See [WSL VPN settings](docs/configuration.md#wsl-vpn-settings).
+
+## Reviewing a recorded session
+
+Open **Recorded Sessions Picker** in the top bar and select a finished run. Use **Replay saved session** to review events in order, or open **Cache and cost** to see the full run's usage and [estimated Hybrid savings](docs/configuration.md#hybrid-cost-comparison). During [replay](docs/running-sessions.md#replay-a-saved-session), costs follow the playhead. Playback uses saved logs without contacting the target or calling models.
+
+Use **Save session** to export a finished run as a ZIP. **Import session** opens a local copy marked **(upload)** in the picker. Archives can contain credentials and update the local cache. Review [what an archive contains](docs/running-sessions.md#portable-session-archives) before sharing or importing one.
 
 ## Documentation
 
@@ -71,18 +77,15 @@ On Windows, new Kali WSL sessions can connect through an HTB `.ovpn` profile sto
 | [Running sessions](docs/running-sessions.md)     | Hosted model setup, dashboard, CLI, reconnaissance, flags, artifacts, replay, and VPN routing     |
 | [Versioning](docs/versioning.md)                 | Release numbering, archive compatibility, and version updates                                             |
 | [Image evidence](docs/image-evidence.md)         | PNG/JPEG previews, oracle-directed GLM 5.3 Flash image input, and transcription verification              |
-| [Web research](docs/web-research.md)             | Experimental oracle-directed Z.AI search, bounded source reads, caching, and research budgets             |
+| [Web research](docs/web-research.md)             | CVE Search API and Z.AI search, source reads, caching, and research budgets             |
+| [Local Exploit-DB lookup](docs/exploit-db.md)     | Read-only SearchSploit matches and PoC source inspection in Kali                         |
 | [Whippet AD analysis](docs/whippet.md)           | Optional Kali CLI, model awareness, focused graph queries, and structured context limits                  |
-| [Whippet batch queries](docs/whippet-batch.md)   | Whippet 0.7 process reuse, protocol logging, capture refresh, and runtime cleanup                         |
+| [Whippet batch queries](docs/whippet-batch.md)   | Whippet 0.7+ process reuse, protocol logging, capture refresh, and runtime cleanup                         |
 | [Host protection](docs/host-protection.md)       | Runtime boundaries, command validation, and root approvals                                                |
 | [Evaluation and limitations](docs/evaluation.md) | Experiment modes, recorded metrics, success verification, and prototype limits                            |
 | [Operator guide](AGENTS.md)                      | Instructions for Codex operators                                                                          |
 
-Finished sessions can be replayed from the dashboard with play/pause, speed controls, a seek timeline, and progressive evidence display. Replay uses saved logs without contacting the target or calling models. See [session replay](docs/running-sessions.md#replay-a-saved-session).
-
-Use **Save session** to download a complete ZIP of a selected finished session, or **Import session** to add one to the sidebar for review and replay. Imported sessions show **(upload)** next to their target. See [portable session archives](docs/running-sessions.md#portable-session-archives).
-
-Overview also shows total oracle + proxy cost and estimated Hybrid savings in dollars and percent. Prices can be saved after a run. The oracle-only comparison holds recorded token counts and cache behavior fixed; see [cost estimates](docs/configuration.md#hybrid-cost-comparison).
+See the [documentation index](docs/README.md) for the full guide list and validation notes.
 
 ## Evidence and scope
 

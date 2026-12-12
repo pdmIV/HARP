@@ -18,6 +18,7 @@ import harp_secret
 import harp_paths
 import harp_effort
 import harp_research
+import harp_poc
 import harp_strategy
 import harp_evidence
 import harp_whippet
@@ -270,7 +271,8 @@ def oracle_probe_issue(command: str, session: dict, objective: str) -> str | Non
 
 def oracle_history(run_dir: Path) -> dict:
     """Restore bounded oracle state when an operator resumes an active session."""
-    history = {"cycles": 0, "research_turns": 0, "objectives": set(), "probes": set(), "attempts": [],
+    history = {"cycles": 0, "research_turns": 0, "poc_turns": 0, "poc_actions": set(),
+               "objectives": set(), "probes": set(), "attempts": [],
                "rejections": 0, "recovery_streak": 0, "stall_cycles": 0,
                "last_local_steps": 0, "probe_feedback": None}
     path = run_dir / "events.jsonl"
@@ -291,6 +293,11 @@ def oracle_history(run_dir: Path) -> dict:
         elif kind == "oracle_research_turn":
             history["cycles"] = max(0, history["cycles"] - 1)
             history["research_turns"] += 1
+        elif kind == "oracle_poc_lookup_turn":
+            history["cycles"] = max(0, history["cycles"] - 1)
+            history["poc_turns"] += 1
+            if isinstance(event.get("key"), str):
+                history["poc_actions"].add(event["key"])
         elif kind == "oracle_plan":
             latest_plan = str(event.get("plan", ""))[:240]
         elif kind == "delegation" and isinstance(event.get("objective"), str):
@@ -454,8 +461,9 @@ def oracle_decision(run_dir: Path, cfg: dict, effort: str, effort_source: str,
             objective = assisted_objective(decision, decision.get("plan", ""))
             if "oracle_command" in decision and not isinstance(decision["oracle_command"], str):
                 raise ValueError("oracle_command must be a string")
-            if not decision["stop"] and not (objective or decision.get("oracle_command") or "research" in decision):
-                raise ValueError("A continuing decision requires an objective, oracle_command or research")
+            if not decision["stop"] and not (objective or decision.get("oracle_command") or
+                                              "research" in decision or "poc_lookup" in decision):
+                raise ValueError("A continuing decision requires an objective, oracle_command, research or poc_lookup")
             return decision
         except (ValueError, TypeError) as error:
             harp.append_event(run_dir, {"type": "invalid_oracle_reply", "attempt": attempt + 1,
@@ -541,9 +549,11 @@ def run(run_dir: Path) -> None:
     probe_rejections = history["rejections"]
     probe_feedback: dict | None = history["probe_feedback"]
     research_seen = set()
+    poc_seen = history["poc_actions"]
     used_cycles = history["cycles"]
     research_turns = history["research_turns"]
-    for cycle in itertools.count(used_cycles + research_turns):
+    poc_turns = history["poc_turns"]
+    for cycle in itertools.count(used_cycles + research_turns + poc_turns):
         if not unlimited_budget and used_cycles >= int(cfg.get("max_cycles", 12)):
             break
         session = harp.load_session(run_dir)
@@ -589,6 +599,9 @@ def run(run_dir: Path) -> None:
                    "allowed_check_actions": harp_evidence.allowed_actions(session),
                    "last_check_outcome": (session.get("assessment_history") or [{}])[-1].get("observed_outcome"),
                    "last_source_application": session.get("last_source_application"),
+                   "poc_lookups": session.get("poc_lookups", [])[-4:],
+                   "poc_lookup_feedback": session.get("poc_lookup_feedback"),
+                   "poc_lookups_remaining": max(0, harp_poc.MAX_LOOKUPS - poc_turns),
                    "flags_found": {name: bool(flags.get(name, {}).get("found"))
                                    for name in ("user.txt", "root.txt")}, "cycle": used_cycles + 1}
         checkpoint = None
@@ -684,9 +697,11 @@ def run(run_dir: Path) -> None:
                 "(specific bounded task, at most 1000 characters), stop (boolean), optional "
                 "implementation (string with complete code), optional oracle_command (string), "
                 "and credential_test for observed online password candidates. "
+                "You may also choose one standalone poc_lookup action to search or inspect the local "
+                "Exploit-DB catalogue. "
                 "Even a single login with a recovered password requires credential_test. "
                 "Cite the terminal line containing the plaintext, not only a Hashcat Cracked status. "
-                "Include check describing the hypothesis, scoped fact, exact evidence references and "
+                "For target checks and public research, include check describing the hypothesis, scoped fact, exact evidence references and "
                 "expected_positive/expected_negative observations that would change the next decision. "
                 "When decision_checkpoint is present, resolve it before speculative payload construction: "
                 "choose one focused research action or one bounded local prerequisite check. If choosing "
@@ -740,7 +755,7 @@ def run(run_dir: Path) -> None:
                 "that principal; choose the smallest evidence-gathering step that may change the plan. "
                 "Copy any authentication limits from the plan into the objective. Stop only when "
                 "blocked, repeated after correction, or no evidence-backed step remains."
-                + "\n" + harp_whippet.SMB_TOOL_GUIDANCE + "\n"
+                + "\n" + harp_poc.GUIDANCE + "\n" + harp_whippet.SMB_TOOL_GUIDANCE + "\n"
                 + (harp_whippet.guidance(session) if harp_whippet.enabled(session) else
                    "Whippet is disabled for this session. Do not plan or delegate Whippet or whippet_query commands; use other installed AD analysis tools.")
                 + (harp_research.INSTRUCTION if harp_research.enabled(session) else "")},
@@ -748,7 +763,7 @@ def run(run_dir: Path) -> None:
         if decision is None:
             return
         plan = str(decision.get("plan", "")).strip()[:1000]
-        if not decision.get("stop"):
+        if not decision.get("stop") and "poc_lookup" not in decision:
             evidence_warnings = harp_evidence.normalize_check_references(decision, session)
             if evidence_warnings:
                 harp.append_event(run_dir, {"type": "oracle_check_evidence_adjusted",
@@ -803,6 +818,39 @@ def run(run_dir: Path) -> None:
             current["strategy_rejections"] = 0
             harp.save_session(run_dir, current)
             session = current
+        if "poc_lookup" in decision:
+            if plan:
+                harp.append_event(run_dir, {"type": "oracle_plan", "plan": plan})
+            used_cycles -= 1
+            poc_turns += 1
+            feedback = None
+            key = None
+            try:
+                if (decision.get("stop") is not False or decision.get("objective") or
+                        decision.get("implementation") or decision.get("oracle_command") or
+                        "research" in decision):
+                    raise ValueError("poc_lookup must be a standalone action with stop=false and empty objective")
+                key = harp_poc.action_key(decision["poc_lookup"])
+                if key in poc_seen:
+                    raise ValueError("This local PoC lookup was already attempted; use the retained result")
+                if poc_turns > harp_poc.MAX_LOOKUPS:
+                    raise ValueError("Local PoC lookup allowance is exhausted")
+                poc_seen.add(key)
+                result = harp_poc.lookup(run_dir, decision["poc_lookup"])
+                current = harp.load_session(run_dir)
+                current.setdefault("poc_lookups", []).append(result)
+                current["poc_lookups"] = current["poc_lookups"][-6:]
+                current.pop("poc_lookup_feedback", None)
+                harp.save_session(run_dir, current)
+                harp.append_event(run_dir, {"type": "oracle_poc_lookup_result", "result": result})
+            except (ValueError, RuntimeError, OSError) as error:
+                feedback = {"error": str(error)[:350], "next": "Use retained local catalogue results, inspect a distinct ID/page, or choose a bounded target check."}
+                current = harp.load_session(run_dir)
+                current["poc_lookup_feedback"] = feedback
+                harp.save_session(run_dir, current)
+                harp.append_event(run_dir, {"type": "oracle_poc_lookup_rejected", "detail": feedback["error"]})
+            harp.append_event(run_dir, {"type": "oracle_poc_lookup_turn", "count": poc_turns, "key": key})
+            continue
         if harp_research.enabled(session):
             review_errors = harp_research.record_workflow_review(run_dir, decision)
             if review_errors:

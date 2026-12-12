@@ -8,6 +8,8 @@ The installed `harp-ai` command launches the dashboard from any directory;
 
 The dashboard defaults to Kali WSL on Windows and native Kali on Linux. Existing settings keep their saved runtime. HARP uses the Python standard library and hosted APIs for inference.
 
+For dashboard startup checks, see [cached dependency results](dependencies.md#dashboard-checks).
+
 ## Existing Kali WSL
 
 First run the [dependency installer](dependencies.md) for your selected runtime.
@@ -20,7 +22,7 @@ python scripts/install_dependencies.py --runtime wsl --distro kali-linux --user 
 
 Replace the distribution and user with the exact values configured below.
 
-For the existing Kali WSL runtime, select **Kali WSL (Windows)** in Configuration, set the distribution and user (default `kali-linux` and `kali`), and use the VPN network policy. HARP checks for `nmap`, `nxc`, `timeout`, and `python3` before starting. HARP uses TCP connect scans there so nonroot Kali can perform deterministic reconnaissance. Document capture accepts files in the session workspace shown in the session record.
+For the existing Kali WSL runtime, select **Kali WSL (Windows)** in Configuration, set the distribution and user (default `kali-linux` and `kali`), then click **Save configuration**. HARP checks for `nmap`, `nxc`, `timeout`, and `python3` before starting. HARP uses TCP connect scans there so nonroot Kali can perform deterministic reconnaissance. Document capture accepts files in the session workspace shown in the session record.
 
 ## Native Kali Linux
 
@@ -35,9 +37,9 @@ python3 harp_web.py
 
 The terminal installer elevates only the apt stage with `sudo -n`; Python tools are installed with pipx as your current user. The dashboard's **Install dependencies** button uses Kali's system authentication dialog for apt instead. Enter your administrator password in that system dialog; HARP never asks for it in the web page. If a system dialog is unavailable, run setup from your Kali terminal as shown above. Open a new login shell after installation so pipx tools are on PATH.
 
-Select **Native Kali Linux**, the **VPN / direct Kali network** policy, and the exact authorized target IP. A fresh Linux dashboard already selects this runtime. For headless configuration, copy `harp.native.example.json` to `harp.json`, replace the target placeholder, and configure your models.
+In **Configuration**, select **Native Kali Linux** and set the exact authorized target IP. A fresh Linux dashboard already selects this runtime. For headless configuration, copy `harp.native.example.json` to `harp.json`, replace the target placeholder, and configure your models.
 
-Connect the HTB VPN inside Kali, or supply another working route from Kali to the target. HARP does not configure a hypervisor, VM adapter, or VPN. Run the browser and MCP server inside the same Kali environment. For Codex MCP, use `python3` and the absolute Linux path to `harp_mcp.py`; Windows executable paths do not apply. Keep the dashboard bound to loopback.
+Connect the HTB VPN inside Kali, or supply another working route from Kali to the target. Native mode leaves the hypervisor, VM adapter, and VPN configuration to you. The dashboard VPN profile controls are specific to WSL. Run the browser and MCP server inside the same Kali environment. For Codex MCP, use `python3` and the absolute Linux path to `harp_mcp.py`; Windows executable paths do not apply. Keep the dashboard bound to loopback.
 
 Commands run in `~/.local/share/harp/runs/<runtime-session>/`. Images, documents, Whippet captures, and managed batch queries use that workspace. HARP logs commands through the same terminal interface, uses nonroot Nmap TCP connect scans, and preserves files when the session finishes. Native mode does not invoke WSL or delete your VM.
 
