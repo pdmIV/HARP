@@ -13,3 +13,26 @@ build/
 dist/
 *.egg-info/
 .codex/
+
+# Runtime state
+.session-owner-*.heartbeat
+
+# Temporary configuration files
+harp.json*.tmp
+.control_center.json.tmp
+.dependency-check-cache.json.*.tmp
+snapshot-validation-*.json
+snapshot-validation-*.json.*.tmp
+
+# Testing and development
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
