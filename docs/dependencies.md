@@ -5,7 +5,7 @@ use `sudo -v` then `harp-ai deps --runtime native` on Kali, or
 `harp-ai deps --runtime wsl --distro kali-linux --user kali` on Windows.
 See [package installation](packaging.md) for pipx setup and distribution builds.
 
-Kali WSL is the primary Windows setup. For native Kali, run setup as your ordinary user from a Kali terminal:
+Windows uses Kali WSL. For native Kali, run setup as your ordinary user from a Kali terminal:
 
 ```bash
 sudo -v
@@ -17,13 +17,14 @@ Native terminal setup elevates only apt with noninteractive sudo after `sudo -v`
 
 The web command center checks the saved Kali runtime in the background. If tools
 are missing, incompatible, or the runtime cannot be reached, click the dependency
-warning to open a centered setup pane. Review its distribution/user or Docker
-image, then click **Install dependencies**. The pane shows live output and a green
+warning to open a centered setup pane. Review the saved settings, then click **Install dependencies**. The pane shows live output and a green
 success message only after installation and offline checks pass. Click **Done**
 to close it. It stays closed on subsequent dashboard refreshes.
 
-Use **Recheck** after installing tools outside HARP. Checks are cached for five
-minutes and do not contact lab targets or download Docker images. Save runtime
+Use **Recheck** after installing tools outside HARP. Successful offline checks
+are cached for up to 12 hours across dashboard restarts, keyed to the selected
+runtime/user and the check script. Recheck bypasses that cache. Checks do not
+contact lab targets. Save runtime
 changes in Configuration before opening setup. Installation is unavailable while
 a session is active, and new sessions cannot start during installation. Errors
 remain visible with the installer output so you can resolve them and retry.
@@ -45,22 +46,6 @@ packages as root in that distribution, then installs Python tools with pipx as
 the selected user. It does not change the default distribution or install tools
 on Windows. It adds `~/.local/bin` to that user's `.profile`, which HARP's login
 shell reads. No root password prompt is needed through the WSL wrapper.
-
-## Disposable Docker runtime
-
-Start Docker Desktop with its Linux engine, then build the tool image:
-
-```powershell
-python scripts/install_dependencies.py --runtime docker
-```
-
-The Dockerfile uses the same installer. Isolated environments live under
-`/opt/harp/pipx` with executable links under `/usr/local/bin`, available to HARP's
-nonroot container user. `--image TAG` selects another build tag; HARP uses
-`harp-kali:latest` by default. The existing direct Docker build command also
-installs these dependencies.
-The wrapper rebuilds without cached install layers so rerunning picks up updates,
-then verifies the image as its nonroot user with networking disabled.
 
 ## Included tools
 
@@ -98,7 +83,7 @@ experiments:
 python scripts/install_dependencies.py --runtime wsl --distro kali-linux --user kali --whippet-ref COMMIT_OR_TAG
 ```
 
-Docker accepts the same option. Apt and other Python dependencies track their
+Apt and other Python dependencies track their
 repositories/indexes; this is not a fully locked environment.
 
 ## Offline verification
@@ -109,13 +94,10 @@ commands. No lab target is contacted. Verify again without installing/downloadin
 
 ```powershell
 python scripts/install_dependencies.py --runtime wsl --distro kali-linux --user kali --check
-python scripts/install_dependencies.py --runtime docker --check
 ```
 
-Docker checking starts a temporary container with networking disabled. For direct
-use inside Kali, run `bash scripts/install-dependencies.sh` as the configured
+For direct use inside Kali, run `bash scripts/install-dependencies.sh` as the configured
 session user. It uses sudo only for apt. Add `--check` for offline verification.
 
-The scripts do not provision WSL, Docker Desktop, a VPN, or API keys.
+The scripts do not provision WSL, a VPN, or API keys.
 Restart HARP after installation and select the same runtime/distribution/user.
-An existing WSL pipx installation is not available inside Docker.

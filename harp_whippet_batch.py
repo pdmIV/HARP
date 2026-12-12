@@ -118,8 +118,8 @@ class Batch:
         self.executable = executable
 
     def event(self, kind, **fields):
-        self.event_sink({"type": "whippet_batch_" + kind, "runtime": self.terminal.cfg.get("runtime", "docker"),
-                         "container": self.terminal.name, "process_token": self.token, **fields})
+        self.event_sink({"type": "whippet_batch_" + kind, "runtime": self.terminal.cfg.get("runtime", "wsl"),
+                         "terminal_name": self.terminal.name, "process_token": self.token, **fields})
 
     def cancelled(self):
         return any((self.run_dir / x).exists() for x in (".stop_session", ".stop_local"))

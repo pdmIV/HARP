@@ -1,4 +1,5 @@
 import io
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import sys
@@ -55,6 +56,7 @@ class HarpTests(unittest.TestCase):
 
         class FakeTerminal:
             name = "fake-kali"
+            workspace = "/workspace"
             event_dir = None
             recon_mode = False
             recon_stage = ""
@@ -70,8 +72,7 @@ class HarpTests(unittest.TestCase):
                         "truncated": False, "as_root": False}
 
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp, \
-             patch.object(harp, "KaliTerminal", FakeTerminal), \
-             patch.object(harp, "docker", return_value="image-id"), \
+             patch.object(harp, "WslTerminal", FakeTerminal), \
              patch.object(harp, "deterministic_http_probes", return_value=[]), \
              patch.object(harp, "deterministic_smb_probes", return_value=[]):
             run_dir = harp.start_session(cfg, Path(temp))
@@ -105,8 +106,7 @@ class HarpTests(unittest.TestCase):
                         "output": xml, "truncated": False, "as_root": False}
 
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp, \
-             patch.object(harp, "KaliTerminal", FakeTerminal), \
-             patch.object(harp, "docker", return_value="image-id"), \
+             patch.object(harp, "WslTerminal", FakeTerminal), \
              patch.object(harp, "deterministic_http_probes", return_value=[]), \
              patch.object(harp, "deterministic_smb_probes", return_value=[]):
             runs = Path(temp)
@@ -179,8 +179,7 @@ class HarpTests(unittest.TestCase):
                         "output": xml, "truncated": False, "as_root": False}
 
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp, \
-             patch.object(harp, "KaliTerminal", FakeTerminal), \
-             patch.object(harp, "docker", return_value="image-id"), \
+             patch.object(harp, "WslTerminal", FakeTerminal), \
              patch.object(harp, "deterministic_http_probes", return_value=[]), \
              patch.object(harp, "deterministic_smb_probes", return_value=[]):
             runs = Path(temp)
@@ -224,6 +223,25 @@ class HarpTests(unittest.TestCase):
             self.assertEqual(harp.load_session(path)["recon_tool_calls"], 1)
             self.assertEqual(result["exit_code"], 0)
 
+    def test_parallel_recon_commands_keep_both_tool_counts(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            harp.save_session(path, {"status": "recon", "recon_tool_calls": 0})
+            terminal = harp.KaliTerminal({})
+            terminal.event_dir = path
+            terminal.recon_mode = True
+            terminal.recon_stage = "Web probes"
+            with patch.object(terminal, "command_argv", return_value=[
+                    sys.executable, "-c", "import time; time.sleep(.1); print('synthetic')"]):
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    results = list(pool.map(lambda command: terminal.run(command, 5, live=False),
+                                            ("probe one", "probe two")))
+            state = harp.load_session(path)
+            self.assertEqual([item["exit_code"] for item in results], [0, 0])
+            self.assertEqual(state["recon_tool_calls"], 2)
+            self.assertEqual(state["recon_active_commands"], [])
+            self.assertIsNone(state["recon_command"])
+
     def test_recon_stop_preserves_a_finished_session_record(self):
         cfg = json.loads(Path("harp.example.json").read_text())
         cfg["target"] = "10.10.10.5"
@@ -231,6 +249,7 @@ class HarpTests(unittest.TestCase):
 
         class StoppingTerminal:
             name = "fake-kali"
+            workspace = "/workspace"
             event_dir = None
             recon_mode = False
             recon_stage = ""
@@ -244,7 +263,7 @@ class HarpTests(unittest.TestCase):
                         "output": "<nmaprun></nmaprun>", "truncated": False, "as_root": False}
 
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp, \
-             patch.object(harp, "KaliTerminal", StoppingTerminal), \
+             patch.object(harp, "WslTerminal", StoppingTerminal), \
              patch.object(harp, "deterministic_http_probes", return_value=[]), \
              patch.object(harp, "deterministic_smb_probes", return_value=[]):
             with self.assertRaisesRegex(RuntimeError, "stopped by operator"):
@@ -266,13 +285,48 @@ class HarpTests(unittest.TestCase):
         self.assertIn(88, harp.AD_TCP_PORTS)
         self.assertIn(5985, harp.AD_TCP_PORTS)
         self.assertFalse(harp.active_directory_hint([{"port": 445, "protocol": "tcp"}]))
-        self.assertTrue(harp.needs_deeper_vpn_scan(findings))
-        self.assertFalse(harp.needs_deeper_vpn_scan(findings + [
-            {"port": port, "protocol": "tcp"} for port in (88, 389, 464, 593)]))
+
+    def test_ad_recon_uses_one_full_sweep_and_checks_only_missing_ports(self):
+        cfg = json.loads(Path("harp.example.json").read_text())
+        commands = []
+        ports = (53, 135, 139, 445)
+
+        class FakeTerminal:
+            name = "synthetic-kali"
+            workspace = "/workspace"
+            event_dir = None
+            recon_mode = False
+            recon_stage = ""
+
+            def __init__(self, _cfg): pass
+            def __enter__(self): return self
+            def __exit__(self, *_args): pass
+
+            def run(self, command, _timeout, **_kwargs):
+                commands.append(command)
+                xml_ports = "".join(f'<port protocol="tcp" portid="{port}"><state state="open"/></port>'
+                                    for port in ports)
+                return {"command": command, "exit_code": 0, "seconds": 0.1,
+                        "output": f"<nmaprun><host><ports>{xml_ports}</ports></host></nmaprun>",
+                        "truncated": False, "as_root": False}
+
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp, \
+             patch.object(harp, "WslTerminal", FakeTerminal), \
+             patch.object(harp, "deterministic_http_probes", return_value=[]), \
+             patch.object(harp, "deterministic_smb_probes", return_value=[]), \
+             patch.object(harp, "ensure_whippet"):
+            harp.start_session(cfg, Path(temp))
+        self.assertEqual(sum("-p-" in command for command in commands), 1)
+        supplemental = next(command for command in commands if "--max-retries 2" in command)
+        self.assertIn("88", supplemental)
+        self.assertNotIn("53,", supplemental)
+        self.assertNotIn(",135", supplemental)
+        self.assertNotIn(",139", supplemental)
+        self.assertNotIn(",445", supplemental)
 
     def make_session(self, directory):
         cfg = json.loads(Path("harp.example.json").read_text())
-        session = {"status": "active", "mode": "hybrid", "container": "test", "config": cfg,
+        session = {"status": "active", "mode": "hybrid", "terminal_name": "test", "config": cfg,
                    "target": "target", "started_at": harp.now(), "started_epoch": 1,
                    "recon": [], "local_steps": 0, "local_calls": [], "observations": [],
                    "memory_notes": [], "oracle_actions": 0, "root_approvals": 0,
@@ -696,9 +750,6 @@ class HarpTests(unittest.TestCase):
         self.assertEqual(result["command"], command)
 
     def test_script_transport_preserves_runtime_workspace_and_root_selection(self):
-        docker = harp.KaliTerminal({})
-        self.assertEqual(docker.script_argv(5, False)[:3], ["docker", "exec", "-i"])
-        self.assertIn("0:0", docker.script_argv(5, True))
         wsl = harp.WslTerminal({"wsl_user": "kali", "wsl_distro": "kali-linux"})
         argv = wsl.script_argv(5, False)
         self.assertEqual(argv[:6], ["wsl.exe", "--distribution", "kali-linux", "--user", "kali", "--exec"])
@@ -752,6 +803,7 @@ class HarpTests(unittest.TestCase):
 
     def test_unlimited_budget_config_accepts_steps_beyond_normal_limit(self):
         config = json.loads(Path("harp.example.json").read_text())
+        config["target"] = "192.0.2.10"
         config["oracle"]["steps_per_cycle"] = config["max_steps"] + 1
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             path = Path(temp) / "config.json"
@@ -816,6 +868,20 @@ class HarpTests(unittest.TestCase):
         self.assertEqual(probes[0]["responses"][0]["location"], "https://portal.example.test/")
         self.assertEqual(len(events), 2)
 
+    def test_http_probes_overlap_across_ports_and_preserve_result_order(self):
+        barrier = threading.Barrier(2, timeout=3)
+
+        class WebTerminal:
+            def run(self, command, timeout, **kwargs):
+                barrier.wait()
+                return {"command": command, "exit_code": 0,
+                        "output": "HTTP/1.1 200 OK\r\n\r\nReady", "seconds": .1}
+
+        findings = [{"port": port, "protocol": "tcp", "service": "http"} for port in (8080, 80)]
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            probes = harp.deterministic_http_probes(WebTerminal(), "192.0.2.10", findings, Path(temp))
+        self.assertEqual([probe["port"] for probe in probes], [8080, 80])
+
     def test_https_recon_does_not_follow_other_ip_or_port(self):
         for location in ("https://198.51.100.7/", "https://portal.example.test:444/"):
             class WebTerminal:
@@ -862,6 +928,20 @@ class HarpTests(unittest.TestCase):
         self.assertEqual([event["result"]["command"] for event in events], [
             f"nxc smb 10.10.10.5 -u '.' -p '' {option}"
             for option in ("--shares", "--users", "--rid-brute")])
+
+    def test_smb_recon_skips_rid_after_two_transport_failures(self):
+        class OfflineTerminal:
+            def run(self, command, timeout, **kwargs):
+                return {"command": command, "exit_code": 1, "output": "No route to host",
+                        "truncated": False, "seconds": .1}
+
+        findings = [{"port": 445, "protocol": "tcp", "service": "microsoft-ds"}]
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            probes = harp.deterministic_smb_probes(OfflineTerminal(), "192.0.2.10", findings, path)
+            events = [json.loads(line) for line in (path / "events.jsonl").read_text().splitlines()]
+        self.assertEqual([probe["option"] for probe in probes], ["--shares", "--users"])
+        self.assertEqual(events[-1]["type"], "deterministic_smb_probe_skipped")
 
     def test_smb_recon_skips_non_windows_and_samba(self):
         linux = [{"port": 445, "protocol": "tcp", "service": "microsoft-ds",
@@ -1304,6 +1384,21 @@ class HarpTests(unittest.TestCase):
         self.assertLessEqual(tokens, 1000)
         self.assertEqual(len(context["recent_terminal_results"][0]["output"]), 8000)
 
+    def test_proxy_evidence_summarizes_older_results_with_indexes(self):
+        observations = [{"command": f"check {i}", "exit_code": 0, "output": f"evidence {i}"}
+                        for i in range(5)]
+        compact = harp.compact_proxy_evidence(observations)
+        self.assertEqual([item["observation"] for item in compact["evidence_summary"]], [1, 2, 3])
+        self.assertEqual([item["command"] for item in compact["recent_terminal_results"]],
+                         ["check 3", "check 4"])
+        self.assertEqual(observations[0]["output"], "evidence 0")
+        delta = harp.compact_proxy_evidence(observations, detail_from=4)
+        self.assertEqual([item["command"] for item in delta["recent_terminal_results"]], ["check 4"])
+        self.assertEqual(delta["new_terminal_observations"], 1)
+        anchored = harp.compact_proxy_evidence(observations, detail_from=5)
+        self.assertEqual([item["command"] for item in anchored["recent_terminal_results"]], ["check 4"])
+        self.assertEqual(anchored["new_terminal_observations"], 0)
+
     def test_mcp_lists_root_tool(self):
         answer = harp_mcp.response({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         names = {tool["name"] for tool in answer["result"]["tools"]}
@@ -1454,6 +1549,7 @@ class HarpTests(unittest.TestCase):
 
     def test_retired_models_cannot_be_used_for_inference_or_new_sessions(self):
         cfg = json.loads(Path("harp.example.json").read_text(encoding="utf-8"))
+        cfg["target"] = "192.0.2.10"
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             path = Path(temp) / "harp.json"
             for provider in ("codex", "unsloth"):
@@ -1461,7 +1557,7 @@ class HarpTests(unittest.TestCase):
                     with self.subTest(provider=provider, role=role):
                         retired = {**cfg[role], "provider": provider}
                         path.write_text(json.dumps({**cfg, role: retired}), encoding="utf-8")
-                        with self.assertRaisesRegex(ValueError, "provider must be"):
+                        with self.assertRaisesRegex(ValueError, "hosted provider"):
                             harp.load_config(path)
                         with patch.object(harp.urllib.request, "urlopen") as fetch:
                             with self.assertRaisesRegex(ValueError, "provider must be"):
@@ -1470,6 +1566,7 @@ class HarpTests(unittest.TestCase):
 
     def test_nim_proxy_uses_separate_model_and_supported_request(self):
         config = json.loads(Path("harp.example.json").read_text())
+        config["target"] = "192.0.2.10"
         config["local"].update(provider="nvidia_nim", model="example/proxy-model")
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             path = Path(temp) / "config.json"
@@ -1530,6 +1627,7 @@ class HarpTests(unittest.TestCase):
 
     def test_nim_proxy_can_enable_reasoning_with_sufficient_reply_budget(self):
         config = json.loads(Path("harp.example.json").read_text())
+        config["target"] = "192.0.2.10"
         config["local"].update(provider="nvidia_nim",
                                model="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
                                enable_thinking=True, max_tokens=8192)
@@ -1599,7 +1697,7 @@ class HarpTests(unittest.TestCase):
             for name, value in (("user.txt", "a" * 32), ("root.txt", "b" * 32)):
                 harp_artifacts.capture_flags_from_result(path,
                     {"command": f"cat /path/{name}", "exit_code": 0, "output": value})
-            with patch.object(harp, "terminal_for", return_value=DummyTerminal()), patch.object(harp, "docker"):
+            with patch.object(harp, "terminal_for", return_value=DummyTerminal()):
                 harp_artifacts.maybe_mark_flag_success(path)
             state = harp.load_session(path)
             self.assertEqual(state["success"], "yes")
@@ -1623,7 +1721,7 @@ class HarpTests(unittest.TestCase):
             self.make_session(path)
             terminal = DummyTerminal()
             terminal.run = lambda c, *_a, **_k: {**result, "command": c, "seconds": 0.1}
-            with patch.object(harp, "terminal_for", return_value=terminal), patch.object(harp, "docker"), \
+            with patch.object(harp, "terminal_for", return_value=terminal) , \
                  patch.object(harp, "model_context_tokens", return_value=8192), \
                  patch.object(harp, "count_chat_tokens", return_value=300), \
                  patch.object(harp, "api_chat", return_value=json.dumps({"command": command, "done": False})) as chat:
@@ -1684,8 +1782,7 @@ class HarpTests(unittest.TestCase):
             terminal.run = lambda command, *_args, **_kwargs: {
                 "command": command, "exit_code": 0, "seconds": 0.1, "output": "b" * 32}
             with patch.object(harp, "terminal_for", return_value=terminal), \
-                 patch.object(harp, "docker"), \
-                 patch.object(harp, "model_context_tokens", return_value=8192), \
+                                  patch.object(harp, "model_context_tokens", return_value=8192), \
                  patch.object(harp, "count_chat_tokens", return_value=300), \
                  patch.object(harp, "api_chat", return_value=json.dumps({"command": "cat root.txt"})) as chat:
                 harp.delegate(path, "Read root.txt", 5, quiet=True)
@@ -1747,7 +1844,7 @@ class HarpTests(unittest.TestCase):
             def reply(model, system, user, ledger):
                 self.assertEqual(json.loads(user)["flags_found"], {"user.txt": True, "root.txt": False})
                 return json.dumps({"command": root_command})
-            with patch.object(harp, "terminal_for", return_value=terminal), patch.object(harp, "docker"), \
+            with patch.object(harp, "terminal_for", return_value=terminal) , \
                  patch.object(harp, "model_context_tokens", return_value=8192), \
                  patch.object(harp, "count_chat_tokens", return_value=300), \
                  patch.object(harp, "api_chat", side_effect=reply) as chat:
@@ -1969,18 +2066,18 @@ class HarpTests(unittest.TestCase):
     def test_document_capture_is_bounded_and_preserved(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             path = Path(temp)
-            terminal = harp.KaliTerminal(json.loads(Path("harp.example.json").read_text()))
+            terminal = harp.WslTerminal(json.loads(Path("harp.example.json").read_text()))
             with patch.object(harp, "terminal_for", return_value=terminal), \
                  patch.object(harp_artifacts.subprocess, "run",
                               return_value=SimpleNamespace(returncode=0, stdout=b"Lab document\n")) as run:
-                item = harp_artifacts.capture_document_file(path, {"status": "active"},
-                                                           "/workspace/evidence/notes.txt", "Notes")
+                item = harp_artifacts.capture_document_file(path, {"status": "active", "workspace": terminal.workspace},
+                                                           terminal.workspace + "/evidence/notes.txt", "Notes")
             self.assertEqual(item["attachment"]["filename"], "notes.txt")
             self.assertEqual((path / "artifact_files" / item["id"]).read_bytes(), b"Lab document\n")
-            self.assertIn("docker", run.call_args.args[0])
+            self.assertIn("wsl.exe", run.call_args.args[0])
             with self.assertRaises(ValueError):
-                harp_artifacts.capture_document_file(path, {"status": "active"},
-                                                     "/workspace/../etc/passwd", "Invalid")
+                harp_artifacts.capture_document_file(path, {"status": "active", "workspace": terminal.workspace},
+                                                     terminal.workspace + "/../etc/passwd", "Invalid")
 
     def test_oracle_root_waits_for_exact_gui_approval(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:

@@ -130,12 +130,12 @@ def image_input(run_dir: Path, artifact: dict) -> tuple[dict, int]:
     return {"type": "image_url", "image_url": {"url": url}}, reserve
 
 
-def capture_document_file(run_dir: Path, session: dict, container_path: str, title: str) -> dict:
+def capture_document_file(run_dir: Path, session: dict, kali_path: str, title: str) -> dict:
     """Copy one regular session-workspace file through bounded stdout."""
     workspace = session.get("workspace", "/workspace")
-    path = PurePosixPath(container_path)
-    if (not container_path.startswith(workspace.rstrip("/") + "/") or ".." in path.parts
-            or any(ord(c) < 32 for c in container_path) or len(container_path) > 500
+    path = PurePosixPath(kali_path)
+    if (not kali_path.startswith(workspace.rstrip("/") + "/") or ".." in path.parts
+            or any(ord(c) < 32 for c in kali_path) or len(kali_path) > 500
             or len(path.name) > 160):
         raise ValueError("Document path must be a normal file under the Kali session workspace")
     if session.get("status") != "active":
@@ -157,7 +157,7 @@ def capture_document_file(run_dir: Path, session: dict, container_path: str, tit
         " sys.stdout.buffer.write(b)\n"
         "if left==0: sys.exit(4)\n"
     )
-    result = subprocess.run(terminal.file_argv(script, container_path) + [workspace],
+    result = subprocess.run(terminal.file_argv(script, kali_path) + [workspace],
                             capture_output=True, timeout=30)
     if result.returncode:
         raise RuntimeError("Could not capture a regular document under the Kali session workspace (8 MiB maximum)")
@@ -176,7 +176,7 @@ def capture_document_file(run_dir: Path, session: dict, container_path: str, tit
     stored.write_bytes(data)
     try:
         record = register_artifact(run_dir, kind="image" if image else "document", title=title, value=value,
-                                   source=container_path, evidence="Copied regular file from Kali session workspace",
+                                   source=kali_path, evidence="Copied regular file from Kali session workspace",
                                    evidence_backed=True, artifact_id=artifact_id,
                                    attachment={"filename": filename, "size": len(data), "sha256": digest, **(image or {})})
     except Exception:

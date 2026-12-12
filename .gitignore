@@ -7,7 +7,7 @@ __pycache__/
 .secrets/
 .gui_heartbeat
 .control_center.json
-.kali_image_stamp
+.dependency-check-cache.json
 .settings_backups/
 build/
 dist/

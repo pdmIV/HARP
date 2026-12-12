@@ -61,6 +61,31 @@ class ReconCacheTests(unittest.TestCase):
                 root, {**cfg, "target": "192.0.2.2"}), [])
             self.assertFalse(harp.recon_cache_path(root, cfg).exists())
 
+    def test_hostname_index_reads_historical_sessions_only_once(self):
+        cfg = self.config()
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            root = Path(temp)
+            old = root / "20261111-000000-abcdef"
+            old.mkdir()
+            harp.save_session(old, {"config": cfg, "target": cfg["target"],
+                                    "recon_stage": "Complete", "recon_finished_epoch": 100,
+                                    "recon_hostnames": ["example.htb"],
+                                    "recon": [{"port": 445, "protocol": "tcp"}]})
+            moved = {**cfg, "target": "192.0.2.2"}
+            first = harp.hostname_recon_candidates(root, moved)
+            self.assertEqual(first[0]["hostnames"], ["example.htb"])
+            with patch.object(harp, "load_session", side_effect=AssertionError("historical session reopened")):
+                second = harp.hostname_recon_candidates(root, moved)
+            self.assertEqual(second[0]["recon"], first[0]["recon"])
+            self.assertTrue((root / "_recon_cache" / "hostname-index.json").is_file())
+
+    def test_identity_ports_share_capacity_across_recent_candidates(self):
+        newest = {"recon": [{"port": port, "protocol": "tcp"} for port in range(1000, 1100)]}
+        older = {"recon": [{"port": 445, "protocol": "tcp"}]}
+        selected = harp.identity_ports_for_candidates([newest, older], limit=8)
+        self.assertEqual(len(selected), 8)
+        self.assertIn(445, selected)
+
     def test_startup_rescans_empty_cache_and_preserves_coverage(self):
         self.run_startup_case(OPEN_SCAN)
 
@@ -73,6 +98,7 @@ class ReconCacheTests(unittest.TestCase):
         commands = []
         class FakeTerminal:
             name = "fake-kali"
+            workspace = "/workspace"
             event_dir = None
             recon_mode = False
             recon_stage = ""
@@ -86,8 +112,7 @@ class ReconCacheTests(unittest.TestCase):
                 return {"command": command, "exit_code": 0, "seconds": .1,
                         "output": output, "truncated": False, "as_root": False}
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp, \
-             patch.object(harp, "KaliTerminal", FakeTerminal), \
-             patch.object(harp, "docker", return_value="image-id"), \
+             patch.object(harp, "WslTerminal", FakeTerminal), \
              patch.object(harp, "ensure_seclists"), \
              patch.object(harp, "ensure_whippet"), \
              contextlib.redirect_stdout(io.StringIO()):
@@ -112,6 +137,7 @@ class ReconCacheTests(unittest.TestCase):
 
         class FakeTerminal:
             name = "fake-kali"
+            workspace = "/workspace"
             event_dir = None
             recon_mode = False
             recon_stage = ""
@@ -124,8 +150,7 @@ class ReconCacheTests(unittest.TestCase):
                         "output": output, "truncated": False, "as_root": False}
 
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp, \
-             patch.object(harp, "KaliTerminal", FakeTerminal), \
-             patch.object(harp, "docker", return_value="image-id"), \
+             patch.object(harp, "WslTerminal", FakeTerminal), \
              patch.object(harp, "ensure_seclists"), \
              patch.object(harp, "ensure_whippet"), \
              patch.object(harp, "deterministic_http_probes", return_value=[]), \

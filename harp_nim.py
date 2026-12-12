@@ -566,7 +566,7 @@ def run(run_dir: Path) -> None:
                    "htb_vpn_ip": session["config"].get("htb_vpn_ip", ""),
                    "htb_vpn_location": session["config"].get("htb_vpn_location", "windows"),
                    "htb_vpn_ip_source": session["config"].get("htb_vpn_ip_source", "manual"),
-                   "network_policy": session["config"].get("network_policy", "internal_lab"),
+                   "network_policy": session["config"].get("network_policy", "vpn_bridge"),
                    "command_timeout_seconds": session["config"].get("command_timeout_seconds", 45),
                    "workspace": session.get("workspace", "/workspace"),
                    "authorized_scope": session["config"].get("authorized_scope", []),
@@ -672,7 +672,7 @@ def run(run_dir: Path) -> None:
                 "the background to evade the limit. Preserve the tool's exit status. "
                 "Pass that exact workspace path in delegated instructions; do not assume /home/kali. "
                 "For VPN reverse callbacks, use htb_vpn_ip from context as the operator's advertised VPN "
-                "address when set; it is not an authorized target. Never guess from a container, WSL, "
+                "address when set; it is not an authorized target. Never guess from a WSL or "
                 "or LAN interface. If unset in VPN mode, first delegate verification of the correct callback address. "
                 + vpn_guidance +
                 "When a relevant image has been downloaded into the session Kali workspace and "

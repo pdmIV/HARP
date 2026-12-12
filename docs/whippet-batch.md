@@ -97,8 +97,7 @@ Cancellation/session finish closes stdin for graceful EOF, then verifies
 runtime-side exit using a process marker and Linux PID/start-time identity. Hung
 process groups are terminated as the same Kali user. HARP does not infer cleanup
 from the Windows launcher exiting. Failed cleanup retains its manifest and
-reports an error. Session finish requires verified cleanup before removing the
-Docker runtime. Abrupt host termination can leave a runtime process; explicit
+reports an error. Abrupt host termination can leave a runtime process; explicit
 refresh or session finish uses the saved marker to clean it up.
 
 ## Verification and limits
@@ -107,7 +106,7 @@ Run `python -m unittest discover -s tests -v`. Batch transport tests use a real
 synthetic subprocess to exercise reuse, protocol correlation, query-error
 recovery, cancellation, timeouts, oversized responses and cleanup. They check
 selected-runtime argument construction and compile the Linux lifecycle scripts.
-They do not establish live WSL/Docker process cleanup or an HTB solve.
+They do not establish live Kali process cleanup or an HTB solve.
 
 Batch reuse reduces graph-loading overhead. Focused queries and property
 projection reduce model input. Measure both with completion rate and missed leads

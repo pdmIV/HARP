@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import harp_replay
+import harp
 import harp_session_archive
 import harp_version
 import harp_web
@@ -51,6 +52,22 @@ class SessionArchiveTests(unittest.TestCase):
         replay = harp_replay.build_replay(imported, {"id": imported.name})
         self.assertTrue(replay["frames"])
         self.assertEqual(replay["frames"][-1]["summary"]["status"], "finished")
+
+    def test_import_updates_existing_recon_index(self):
+        cfg = {"target": "192.0.2.10", "runtime": "wsl", "network_policy": "vpn_bridge",
+               "scan_ports": "1-65535", "wsl_distro": "kali-linux", "max_steps": 5,
+               "local": {"provider": "zai"}, "oracle": {"provider": "zai"}}
+        self.session.update(target=cfg["target"], config=cfg, recon_stage="Complete",
+                            recon_finished_epoch=100,
+                            recon_hostnames=["example.htb"],
+                            recon=[{"port": 445, "protocol": "tcp", "service": "microsoft-ds"}])
+        (self.source / "session.json").write_text(json.dumps(self.session), encoding="utf-8")
+        self.runs.mkdir()
+        harp._ensure_recon_index(self.runs)
+        harp_session_archive.export_session(self.source, self.archive)
+        harp_session_archive.import_session(self.archive, self.runs)
+        candidates = harp.hostname_recon_candidates(self.runs, {**cfg, "target": "192.0.2.11"})
+        self.assertEqual(candidates[0]["hostnames"], ["example.htb"])
 
     def test_authenticated_web_export_and_import(self):
         self.runs.mkdir()

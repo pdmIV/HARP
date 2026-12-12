@@ -28,7 +28,7 @@ HARP's managed batch connection reuses one loaded graph across queries and start
 | --------------- | -------------------------------------------------------------------- |
 | Oracle          | OpenAI API, Z.AI API, or NVIDIA NIM |
 | Proxy model     | OpenAI API, Z.AI API, or NVIDIA NIM |
-| Kali runtime    | Kali WSL (primary on Windows), native Kali Linux, or optional Docker |
+| Kali runtime    | Kali WSL on Windows or native Kali Linux |
 | Experiment mode | Hybrid, proxy only, or frontier only                                 |
 
 ## Getting started
@@ -50,7 +50,7 @@ for pipx setup, upgrades, data locations, wheel installation, and PyPI publishin
 
 For a source checkout:
 
-1. Follow [Setup](docs/setup.md) for Kali WSL, the primary Windows setup, or native Kali Linux on hardware or in a VM. Run the [dependency installer](docs/dependencies.md) for that runtime. It includes Whippet, NetworkX, BloodHound CE's collector, Certipy, and HARP's existing tools.
+1. Follow [Setup](docs/setup.md) for Kali WSL on Windows or native Kali Linux on hardware or in a VM. Run the [dependency installer](docs/dependencies.md) for that runtime. It includes Whippet, NetworkX, BloodHound CE's collector, Certipy, and HARP's existing tools.
 2. Run `python harp_web.py` from the repository root.
 3. Import credentials in **API Keys**, select models in **Oracle model** and **Proxy model**, and save your target and Kali runtime in **Configuration**.
 4. Follow [Running sessions](docs/running-sessions.md) to configure models and start a run.
@@ -63,9 +63,9 @@ On Windows, new Kali WSL sessions can connect through an HTB `.ovpn` profile sto
 
 | Guide                                            | Contents                                                                                                  |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| [Setup](docs/setup.md)                           | Prerequisites, WSL, Docker demo, and MCP setup                                                   |
+| [Setup](docs/setup.md)                           | Prerequisites, Kali WSL, native Kali Linux, and MCP setup                                                   |
 | [Packaging and releases](docs/packaging.md)      | `harp-ai`, pipx installation, bundled resources, CI checks, and PyPI Trusted Publishing                    |
-| [Install dependencies](docs/dependencies.md)     | WSL/Docker installers, Whippet and AD tools, offline checks, and revision selection                       |
+| [Install dependencies](docs/dependencies.md)     | Kali installers, Whippet and AD tools, offline checks, and revision selection                       |
 | [Configuration](docs/configuration.md)           | Providers, model selection, API keys, limits, context, caching, costs, and access errors                  |
 | [Settings snapshots](docs/settings-snapshots.md) | Export and restore complete saved settings, interface preferences, optional API keys, and recovery copies |
 | [Running sessions](docs/running-sessions.md)     | Hosted model setup, dashboard, CLI, reconnaissance, flags, artifacts, replay, and VPN routing     |
@@ -90,4 +90,4 @@ See the [Cicada case study](docs/case-studies/cicada-2026-11-07/) for a complete
 
 Use HARP only against targets you are authorized to assess. Model claims are not proof of success. HARP records `user.txt` and `root.txt` flags from terminal evidence and preserves session logs for review. You can stop an active session or permanently delete a finished session and its logs in the command center. Completed reconnaissance is cached separately and reused for matching new sessions; a focused `.htb` hostname check can identify the same box at a new IP. Select **Refresh reconnaissance** to scan again. Root commands require approval.
 
-WSL uses your existing distribution and does not provide Docker's isolation or resource limits. Read [Host protection](docs/host-protection.md) before choosing a runtime. Keep API keys out of Git. Review and explicitly authorize session evidence before publishing it, as with the linked case study.
+WSL uses your existing distribution. Session files persist, and HARP does not impose per-session CPU or memory limits in WSL. Read [Host protection](docs/host-protection.md) before choosing a runtime. Keep API keys out of Git. Review and explicitly authorize session evidence before publishing it, as with the linked case study.

@@ -46,21 +46,9 @@ class DependencyTests(unittest.TestCase):
     def test_refuses_implicit_users_invalid_refs_and_cross_runtime_options(self):
         for args in [("--runtime", "wsl"),
                      ("--runtime", "wsl", "--distro", "kali", "--user", "root"),
-                     ("--runtime", "docker", "--whippet-ref", "main;echo bad"),
-                     ("--runtime", "docker", "--distro", "kali"),
                      ("--runtime", "wsl", "--distro", "kali", "--user", "peter", "--native-auth", "polkit")]:
             with self.subTest(args=args), self.assertRaises(ValueError):
                 installer.plan(self.args(*args))
-
-    def test_docker_build_includes_ref_then_verifies_nonroot_offline(self):
-        build, check = installer.plan(self.args("--runtime", "docker", "--whippet-ref", "abc123"))
-        self.assertIn("WHIPPET_REF=abc123", build[0])
-        self.assertIn("--no-cache", build[0])
-        self.assertEqual(check[0][:7], ["docker", "run", "--rm", "--network", "none", "--pull=never", "harp-kali:latest"])
-        self.assertNotIn("--user", check[0])  # Preserve Dockerfile's nonroot default.
-        self.assertIn("--check", check[0])
-        only = installer.plan(self.args("--runtime", "docker", "--check"))
-        self.assertEqual(only, [check])
 
     def test_wrapper_streams_normalized_script_and_stops_on_stage_failure(self):
         with patch.object(installer.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "apt")) as run, \

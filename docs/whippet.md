@@ -13,14 +13,12 @@ Whippet is enabled by default. To compare runs without it, turn off **Enable Whi
 
 Use HARP's [dependency installer](dependencies.md) for new installations. It
 installs Whippet with ranked-path support, the BloodHound CE collector, and
-Certipy in separate pipx environments. The Docker tool image includes the same
-dependencies. Installation verifies batch and NetworkX behavior offline.
+Certipy in separate pipx environments. Installation verifies batch and NetworkX behavior offline.
 
 Keep Whippet independently installed in the selected Kali runtime. An existing
 pipx installation can be updated with `pipx upgrade whippet-ad`. The executable
 must be on PATH for the configured HARP WSL user, not only an interactive shell
-or a different user. A Whippet installation in WSL is not available in Docker;
-Docker users must provision it in their Kali image separately.
+or a different user. Native Kali uses the current nonroot user's installation.
 
 After fresh or reused reconnaissance indicates AD (Kerberos with LDAP/GC, or an
 Active Directory service banner), HARP checks the executable and required help

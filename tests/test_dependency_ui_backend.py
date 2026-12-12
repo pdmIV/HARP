@@ -13,7 +13,9 @@ import harp_dependencies as dependencies
 
 class DependencyBackendTests(unittest.TestCase):
     def setUp(self):
-        self.manager = dependencies.DependencyManager(Path.cwd())
+        temporary = tempfile.TemporaryDirectory(dir=Path.cwd())
+        self.addCleanup(temporary.cleanup)
+        self.manager = dependencies.DependencyManager(temporary.name)
         self.cfg = {"runtime": "wsl", "wsl_distro": "chosen-kali", "wsl_user": "labuser"}
         self.base = self.manager.base(self.cfg)
 
@@ -34,15 +36,17 @@ class DependencyBackendTests(unittest.TestCase):
             self.manager._check(self.cfg, self.base)
         self.assertEqual(self.manager.status(self.cfg)["status"], "warning")
 
-    def test_docker_check_is_non_networked_and_cannot_pull_images(self):
-        cfg = {"runtime": "docker"}
-        with patch.object(dependencies.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, '{"issues":[]}', "")) as run:
-            self.manager._check(cfg, self.manager.base(cfg))
-        argv = run.call_args.args[0]
-        self.assertIn("--pull=never", argv)
-        self.assertIn("--read-only", argv)
-        self.assertEqual(argv[argv.index("--network") + 1], "none")
-        self.assertEqual(self.manager.status(cfg)["status"], "ready")
+    def test_cached_check_survives_dashboard_restart(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            first = dependencies.DependencyManager(temp)
+            key = dependencies.identity(self.cfg)
+            first._persist(key, {"status": "ready", "issues": [], "tools": {"nmap": "nmap"}})
+            restarted = dependencies.DependencyManager(temp)
+            with patch.object(dependencies.threading, "Thread") as thread:
+                state = restarted.status(self.cfg)
+            self.assertEqual(state["status"], "ready")
+            self.assertEqual(state["tools"], {"nmap": "nmap"})
+            thread.assert_not_called()
 
     def test_install_rejects_changed_runtime_and_duplicate_install(self):
         with self.assertRaisesRegex(ValueError, "changed"):

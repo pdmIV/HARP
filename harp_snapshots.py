@@ -114,7 +114,7 @@ def export(config_path, cfg, ui, include_keys=False):
 def preview(snapshot, config_path):
     cfg, ui, keys = validate(snapshot, config_path)
     return {"created_at": snapshot["created_at"], "target": cfg.get("target", ""),
-            "runtime": cfg.get("runtime", "docker"), "proxy": {k: cfg["local"].get(k) for k in ("provider", "model")},
+            "runtime": cfg.get("runtime", "wsl"), "proxy": {k: cfg["local"].get(k) for k in ("provider", "model")},
             "oracle": {k: cfg.get("oracle", {}).get(k) for k in ("provider", "model", "adaptive_reasoning", "web_search_enabled")},
             "ui": ui, "included_key_providers": sorted(keys)}
 

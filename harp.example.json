@@ -1,16 +1,13 @@
 {
-  "target": "target",
+  "target": "192.0.2.10",
   "htb_vpn_ip": "",
-  "network": "harp_lab",
-  "network_policy": "internal_lab",
+  "network_policy": "vpn_bridge",
   "scan_ports": "8000",
   "objective": "Capture user.txt and root.txt flags on the authorized target, with terminal evidence for each.",
   "max_steps": 20,
   "whippet_enabled": true,
   "max_model_calls": 30,
   "command_timeout_seconds": 45,
-  "container_memory": "512m",
-  "container_cpus": "1.0",
   "oracle": {
     "provider": "nvidia_nim",
     "model": "meta/llama-3.1-8b-instruct",
@@ -26,5 +23,8 @@
     "max_input_tokens": 24000,
     "input_usd_per_million": 0,
     "output_usd_per_million": 0
-  }
+  },
+  "runtime": "wsl",
+  "wsl_distro": "kali-linux",
+  "wsl_user": "kali"
 }

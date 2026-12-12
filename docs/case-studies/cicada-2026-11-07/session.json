@@ -1,16 +1,12 @@
 {
   "status": "finished",
   "mode": "hybrid",
-  "container": "harp-run-322b85097a28",
   "config": {
     "target": "10.129.231.149",
-    "network": "harp_vpn",
     "scan_ports": "21-23,25,53,80,88,135,139,389,443,445,1433,2049,3306,3389,5985,5986,8000,8080,8443",
     "objective": "Capture user.txt and root.txt flags on the authorized target, with terminal evidence for each.",
     "max_steps": 20,
     "command_timeout_seconds": 60,
-    "container_memory": "1024m",
-    "container_cpus": 1,
     "local": {
       "base_url": "https://api.openai.com/v1",
       "model": "glm-5.3-flash",
@@ -58,7 +54,6 @@
   },
   "runtime": "wsl",
   "workspace": "/home/kali/.local/share/harp/runs/harp-run-322b85097a28",
-  "kali_image_id": null,
   "target": "10.129.231.149",
   "started_at": "2026-11-07T23:31:34.895850+00:00",
   "started_epoch": 1794094294.8958504,

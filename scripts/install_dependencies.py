@@ -8,21 +8,15 @@ import subprocess
 import sys
 
 
-if __package__ in (None, ""):
-    # Preserve python scripts/install_dependencies.py in source checkouts.
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import harp_paths
-
-ROOT = harp_paths.assets_dir()
 SCRIPT = Path(__file__).with_name("install-dependencies.sh")
+ROOT = SCRIPT.parent.parent
 
 
 def parser():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--runtime", choices=("wsl", "native", "docker"), required=True)
+    cli.add_argument("--runtime", choices=("wsl", "native"), required=True)
     cli.add_argument("--distro", help="Exact WSL distribution configured in HARP")
     cli.add_argument("--user", help="Exact nonroot Kali user configured in HARP")
-    cli.add_argument("--image", default="harp-kali:latest", help="Docker tool image tag")
     cli.add_argument("--whippet-ref", default="main", help="Whippet Git branch, tag or commit (default main)")
     cli.add_argument("--check", action="store_true", help="Verify installed tools offline without installing")
     cli.add_argument("--native-auth", choices=("sudo", "polkit"), default="sudo",
@@ -62,17 +56,7 @@ def plan(args):
             return [(wsl(args.user, ["--check"]), True)]
         return [(wsl("root", ["--apt-only"]), True),
                 (wsl(args.user, ["--python-only", "--whippet-ref", args.whippet_ref]), True)]
-    if args.distro or args.user:
-        raise ValueError("--distro/--user apply only to WSL")
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/:-]*", args.image):
-        raise ValueError("Invalid Docker image tag")
-    if args.check:
-        return [(["docker", "run", "--rm", "--network", "none", "--pull=never", args.image, "bash",
-                  "/usr/local/share/harp/install-dependencies.sh", "--system", "--check"], False)]
-    return [(["docker", "build", "--no-cache", "--build-arg", "WHIPPET_REF=" + args.whippet_ref,
-              "-f", str(ROOT / "Dockerfile.kali"), "-t", args.image, str(ROOT)], False),
-            (["docker", "run", "--rm", "--network", "none", "--pull=never", args.image, "bash",
-              "/usr/local/share/harp/install-dependencies.sh", "--system", "--check"], False)]
+    raise ValueError("Choose Kali WSL or native Kali")
 
 
 def main(argv=None):

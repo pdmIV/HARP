@@ -1,5 +1,5 @@
 include README.md CHANGELOG.md AGENTS.md
-include Dockerfile.kali harp.example.json harp.htb.example.json harp.native.example.json
+include harp.example.json harp.htb.example.json harp.native.example.json
 include scripts/install-dependencies.sh scripts/research_fetch.py
 include web/index.html web/app.js web/app.css web/favicon.svg
 include web/fonts/Chomsky.woff2 web/fonts/LICENSE.txt
@@ -9,5 +9,5 @@ prune runs
 prune .secrets
 prune .settings_backups
 prune .codex
-exclude harp.json .control_center.json .gui_heartbeat .kali_image_stamp
+exclude harp.json .control_center.json .gui_heartbeat .dependency-check-cache.json
 global-exclude __pycache__ *.py[cod]

@@ -12,7 +12,7 @@ import harp_whippet_batch as batch
 
 
 class LocalTransport:
-    """Runs only a synthetic test peer, never a WSL/Docker or target command."""
+    """Runs only a synthetic test peer, never a Kali or target command."""
     def __init__(self, workspace):
         self.workspace = str(workspace)
         self.cfg = {"runtime": "synthetic"}
@@ -162,9 +162,6 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(argv[:7], ["wsl.exe", "--distribution", "chosen-kali", "--user", "labuser", "--exec", "python3"])
         self.assertEqual(argv[-2:], ["path with spaces", "literal;$value"])
         self.assertNotIn("/bin/sh", argv)
-        docker = harp.KaliTerminal({}).batch_argv("SCRIPT", [])
-        self.assertIn("-i", docker)
-        self.assertIn("10001:10001", docker)
         for code in (batch.LAUNCH, batch.SNAPSHOT, batch.CLEANUP):
             compile(code, "runtime-script", "exec")
 
@@ -209,7 +206,7 @@ class BatchTests(unittest.TestCase):
 
     def test_proxy_action_uses_budget_and_returns_terminal_evidence(self):
         cfg = json.loads(Path("harp.example.json").read_text())
-        state = {"status": "active", "mode": "hybrid", "container": "test", "config": cfg,
+        state = {"status": "active", "mode": "hybrid", "terminal_name": "test", "config": cfg,
                  "target": "target", "recon": [{"port": 88}, {"port": 389}],
                  "local_steps": 0, "local_calls": [], "observations": [], "memory_notes": [],
                  "oracle_actions": 0, "whippet": {"batch_compatible": True}, "success": "unknown"}
@@ -235,7 +232,7 @@ class BatchTests(unittest.TestCase):
     def test_disabled_proxy_gets_no_whippet_card_or_query_execution(self):
         cfg = json.loads(Path("harp.example.json").read_text())
         cfg["whippet_enabled"] = False
-        state = {"status": "active", "mode": "hybrid", "container": "test", "config": cfg,
+        state = {"status": "active", "mode": "hybrid", "terminal_name": "test", "config": cfg,
                  "target": "target", "recon": [{"port": 88}, {"port": 389}],
                  "local_steps": 0, "local_calls": [], "observations": [], "memory_notes": [],
                  "oracle_actions": 0, "success": "unknown"}
@@ -266,7 +263,7 @@ class BatchTests(unittest.TestCase):
 
     def test_proxy_can_correct_capture_path_without_resume_or_cli_fallback(self):
         cfg = json.loads(Path("harp.example.json").read_text())
-        state = {"status": "active", "mode": "hybrid", "container": "test", "config": cfg,
+        state = {"status": "active", "mode": "hybrid", "terminal_name": "test", "config": cfg,
                  "target": "target", "workspace": "/workspace", "recon": [{"port": 88}, {"port": 389}],
                  "local_steps": 0, "local_calls": [], "observations": [], "memory_notes": [],
                  "oracle_actions": 0, "whippet": {"batch_compatible": True}, "success": "unknown"}

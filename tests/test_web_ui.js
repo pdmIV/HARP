@@ -142,11 +142,10 @@ assert.match(html, /rel="icon"[^>]+href="\/favicon.svg"/);
 console.log("UI checks passed: live artifacts, flags, frozen timer, celebration, favicon link.");
 nodes.get("runtimeSelect").value = "native";
 nodes.get("runtimeSelect").handlers.change();
-assert.equal(nodes.get("networkPolicy").value, "vpn_bridge");
-assert.equal(nodes.get("networkPolicy").disabled, true);
-nodes.get("runtimeSelect").value = "docker";
-nodes.get("runtimeSelect").handlers.change();
-assert.equal(nodes.get("networkPolicy").disabled, false);
+const runtimeMenu = html.match(/<select id="runtimeSelect">([\s\S]*?)<\/select>/)[1];
+const selectable = [...runtimeMenu.matchAll(/<option value="([^"]+)"([^>]*)>/g)]
+  .filter(([, , attrs]) => !/\b(hidden|disabled)\b/.test(attrs)).map(([, runtime]) => runtime);
+assert.deepEqual(selectable, ["wsl", "native"]);
 assert.match(html, /option value="native">Native Kali Linux/);
 assert.match(html, /id="htbVpnIp"/);
 assert.match(html, /id="ovpnFile"/);
@@ -164,9 +163,7 @@ assert.equal(nodes.get("ovpnStoredName").textContent, "Ready in Kali WSL");
 assert.equal(context.ui.configPayload().htb_vpn_location, "wsl");
 assert.equal(context.ui.configPayload().htb_ovpn_path, nodes.get("ovpnPath").value);
 nodes.get("ovpnPath").value = "";
-nodes.get("runtimeSelect").value = "docker";
-nodes.get("runtimeSelect").handlers.change();
-console.log("Runtime UI checks passed: native selection, direct network policy, Docker policy editing.");
+console.log("Runtime UI checks passed: WSL and native choices.");
 
 (async () => {
   const imageNodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(x => [x[1], element()]));
@@ -414,7 +411,7 @@ console.log("Whippet UI checks passed: legacy default and saved toggle values.")
       calls.push({url, body: options.body && JSON.parse(options.body)});
       assert.equal(options.headers["X-HARP-Token"], "test-control-token");
       const result = url === "/api/settings/export" ? {snapshot} : url === "/api/settings/preview" ? {preview: {
-        created_at: snapshot.created_at, target: "target", runtime: "docker", oracle: cfg.oracle, proxy: cfg.local, ui: preferences, included_key_providers: []}} :
+        created_at: snapshot.created_at, target: "target", runtime: "wsl", oracle: cfg.oracle, proxy: cfg.local, ui: preferences, included_key_providers: []}} :
         url === "/api/settings/apply" ? {config: {...cfg, ui: preferences}, ui: preferences, recovery_id: "a".repeat(32)} :
         url === "/api/settings/recovery" ? {snapshot} :
         {config: cfg, sessions: [], selected: null, keys: {}, model: {logs: []}, dependencies: {status: "ready", issues: []}};

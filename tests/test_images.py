@@ -22,14 +22,14 @@ class ImageTests(unittest.TestCase):
     def session(self):
         cfg = json.loads(Path("harp.example.json").read_text())
         cfg["local"].update(provider="zai", model="glm-5.3-flash", max_input_tokens=6000)
-        return {"status": "active", "mode": "hybrid", "container": "test", "config": cfg,
+        return {"status": "active", "mode": "hybrid", "terminal_name": "test", "config": cfg,
                 "target": "target", "workspace": "/workspace", "recon": [], "local_steps": 0,
                 "local_calls": [], "observations": [], "memory_notes": [], "oracle_actions": 0,
                 "started_epoch": 1, "success": "unknown", "oracle_usage": None,
                 "human_intervention_at": None}
 
     def capture(self, path, data=PNG, source="/workspace/evidence/clue.png"):
-        terminal = harp.KaliTerminal(self.session()["config"])
+        terminal = harp.WslTerminal(self.session()["config"])
         with patch.object(harp, "terminal_for", return_value=terminal), patch.object(
                 harp_artifacts.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=data)):
             return harp_artifacts.capture_document_file(path, self.session(), source, "Image clue")
@@ -83,7 +83,7 @@ class ImageTests(unittest.TestCase):
         if model:
             state["config"]["local"]["model"] = model
         harp.save_session(path, state)
-        terminal = harp.KaliTerminal(state["config"])
+        terminal = harp.WslTerminal(state["config"])
         responses = [io.StringIO(json.dumps({"choices": [{"message": {"content": json.dumps(reply)},
                           "finish_reason": "stop"}], "usage": {"prompt_tokens": 123, "completion_tokens": 12}})) for reply in replies]
         with patch.object(harp, "terminal_for", return_value=terminal), \

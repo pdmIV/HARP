@@ -42,7 +42,7 @@ harp-ai
 Prepare Kali WSL first and replace its distribution/user with your actual values.
 Choose that same runtime in the dashboard. Dependency setup also remains available
 through the dashboard. See [dependency installation](dependencies.md) for the full
-tool list, Docker, offline checks, and selecting a reviewed Whippet revision.
+tool list, offline checks, and selecting a reviewed Whippet revision.
 For example, `harp-ai deps --runtime native --check` verifies without installing.
 Never launch the whole application with sudo.
 
@@ -111,10 +111,9 @@ you can instead set `command` to your Python executable, `args` to the absolute
 path to `harp_mcp.py`, and `cwd` to the checkout root.
 
 The wheel contains the web UI, fonts and font license, example configurations,
-Docker recipe, dependency installer, and research helper. Explicit build lists
-exclude operator configuration, keys, logs, session evidence, and local control
-state. Kali/WSL, Docker, VPN access, model runtimes, and API credentials are not
-provisioned by pipx. The Docker demo target still requires a source checkout.
+dependency installer, and research helper. Explicit build lists exclude operator
+configuration, keys, logs, session evidence, and local control state. Kali/WSL,
+VPN access, model runtimes, and API credentials are not provisioned by pipx.
 
 ## GitHub Actions
 

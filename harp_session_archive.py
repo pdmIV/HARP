@@ -131,6 +131,18 @@ def import_session(archive_path: Path, runs_dir: Path) -> Path:
                                         "imported_at": datetime.now(timezone.utc).isoformat()}
             (staging / "session.json").write_text(json.dumps(session), encoding="utf-8")
             staging.replace(destination)
+            if session.get("recon_stage") in ("Complete", "Reused") and session.get("recon_finished_epoch"):
+                import harp
+                try:
+                    snapshot = harp.recon_snapshot(session, destination.name, destination)
+                    cfg = session["config"]
+                    if harp.valid_recon_snapshot(snapshot, cfg):
+                        cached = harp.recon_cache_path(runs_dir, cfg)
+                        existing = json.loads(cached.read_text(encoding="utf-8")) if cached.is_file() else None
+                        if not existing or snapshot["captured_at"] > existing.get("captured_at", 0):
+                            harp.save_recon_snapshot(runs_dir, cfg, snapshot)
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass  # Import remains usable even if its optional recon cache cannot be updated.
         finally:
             if staging.exists():
                 shutil.rmtree(staging)

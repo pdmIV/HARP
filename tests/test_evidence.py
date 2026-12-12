@@ -334,7 +334,6 @@ Cannot connect: NT_STATUS_ACCESS_DENIED
             harp_strategy.prepare_command("id", "powershell")
         self.assertIsNone(harp_strategy.shell_issue("printf '%s' '${PIPESTATUS[0]}'"))
         self.assertIsNotNone(harp_strategy.shell_issue("set -o pipefail\nprintf sample"))
-        self.assertIn(wrapped, harp.KaliTerminal({}).command_argv(wrapped, 5, False))
         self.assertIn(wrapped, harp.WslTerminal({}).command_argv(wrapped, 5, False)[-1])
 
     def test_hidden_version_planning_can_search_without_repeating_a_banner_probe(self):

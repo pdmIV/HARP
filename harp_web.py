@@ -15,7 +15,6 @@ from pathlib import Path
 import re
 import secrets
 import shutil
-import subprocess
 import sys
 import threading
 import tempfile
@@ -72,6 +71,12 @@ def draft_config() -> dict:
     """Load the GUI draft, including before the first valid target is supplied."""
     if CONFIG.is_file():
         cfg = harp.clear_retired_model_settings(json.loads(CONFIG.read_text(encoding="utf-8")))
+        cfg["network_policy"] = "vpn_bridge"
+        if cfg.get("runtime") not in ("wsl", "native"):
+            cfg["runtime"] = "wsl" if os.name == "nt" else "native"
+            if cfg["runtime"] == "wsl":
+                cfg["htb_vpn_location"] = "wsl"
+                cfg["htb_vpn_ip"] = ""
         if cfg.get("runtime") == "wsl" and "htb_vpn_location" not in cfg:
             cfg["htb_vpn_ip"] = ""
             cfg["htb_vpn_location"] = "wsl"
@@ -83,33 +88,6 @@ def draft_config() -> dict:
     for role in ("local", "oracle"):
         cfg[role].update(provider="", model="")
     return cfg
-
-
-def prepare_runtime(cfg: dict) -> None:
-    """Create the dedicated bridge and rebuild Kali only when its recipe changes."""
-    if cfg.get("runtime") in ("wsl", "native"):
-        return
-    try:
-        harp.docker("network", "inspect", cfg["network"])
-    except RuntimeError:
-        if cfg.get("network_policy") != "vpn_bridge":
-            raise
-        harp.docker("network", "create", cfg["network"], timeout=30)
-    harp.check_network(cfg, starting=True)
-    recipe_hash = hashlib.sha256((ASSETS / "Dockerfile.kali").read_bytes() + b"\0"
-                                 + (ASSETS / "scripts" / "install-dependencies.sh").read_bytes()).hexdigest()
-    stamp = ROOT / ".kali_image_stamp"
-    if stamp.is_file() and stamp.read_text(encoding="ascii") == recipe_hash:
-        try:
-            harp.docker("image", "inspect", harp.IMAGE)
-            return
-        except RuntimeError:
-            pass
-    built = subprocess.run(["docker", "build", "-f", "Dockerfile.kali", "-t", harp.IMAGE, "."],
-                           cwd=ASSETS, capture_output=True, text=True, timeout=900)
-    if built.returncode:
-        raise RuntimeError("Kali image build failed: " + (built.stderr or built.stdout)[-3000:])
-    stamp.write_text(recipe_hash, encoding="ascii")
 
 
 def session_path(session_id: str) -> Path:
@@ -347,8 +325,8 @@ class HARPWebState:
             cfg = draft_config()
             local_input = payload.get("local") or {}
             proxy_provider = local_input.get("provider", cfg["local"].get("provider", ""))
-            for key in ("target", "htb_vpn_ip", "htb_vpn_location", "htb_ovpn_path", "runtime", "wsl_distro", "wsl_user", "network", "network_policy", "scan_ports", "objective",
-                        "container_memory", "container_cpus", "max_steps", "command_timeout_seconds", "whippet_enabled"):
+            for key in ("target", "htb_vpn_ip", "htb_vpn_location", "htb_ovpn_path", "runtime", "wsl_distro", "wsl_user", "network_policy", "scan_ports", "objective",
+                        "max_steps", "command_timeout_seconds", "whippet_enabled"):
                 if key in payload:
                     cfg[key] = payload[key]
             for key in ("max_input_tokens", "max_tokens", "temperature", "top_p", "command_checks", "enable_thinking", "prompt_cache_ttl", "reasoning_effort",
@@ -786,7 +764,6 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                 def start_job():
                     try:
                         effective_cfg = harp_vpn.session_config(cfg)
-                        prepare_runtime(effective_cfg)
                         run_dir = harp.start_session(effective_cfg, RUNS, mode, fresh_recon=fresh_recon,
                                                      owner_id=state.owner_id)
                         if mode == "hybrid":

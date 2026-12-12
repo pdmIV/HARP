@@ -58,10 +58,9 @@ class RecoveryTests(unittest.TestCase):
             harp.save_session(run, {"status": "active", "runtime": "wsl", "started_epoch": 100,
                                     "success_epoch": None, "success": "unknown", "recon_stage": "Complete",
                                     "observations": [{"command": "read evidence", "output": "saved"}]})
-            with patch.object(harp, "terminal_for") as terminal, patch.object(harp, "docker") as docker:
+            with patch.object(harp, "terminal_for") as terminal:
                 harp.recover_interrupted_session(run, 125)
             terminal.assert_not_called()
-            docker.assert_not_called()
             state = harp.load_session(run)
             self.assertEqual(state["status"], "finished")
             self.assertEqual(state["termination_reason"], "host_interrupted")
@@ -72,19 +71,6 @@ class RecoveryTests(unittest.TestCase):
             self.assertTrue(all(event["at"] == state["finished_at"] for event in events))
             harp.recover_interrupted_session(run, 200)
             self.assertEqual(len((run / "events.jsonl").read_text().splitlines()), len(events))
-
-    def test_recovery_records_docker_cleanup_failure(self):
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
-            run = Path(temp)
-            harp.save_session(run, {"status": "recon", "runtime": "docker", "started_epoch": 100,
-                                    "success_epoch": None, "success": "unknown",
-                                    "container": "harp-run-" + "a" * 12})
-            with patch.object(harp, "docker", side_effect=RuntimeError("daemon unavailable")):
-                harp.recover_interrupted_session(run, 120)
-            state = harp.load_session(run)
-            self.assertEqual(state["status"], "finished")
-            self.assertEqual(state["recon_stage"], "Interrupted")
-            self.assertIn("Docker cleanup", state["cleanup_error"])
 
 
 if __name__ == "__main__":

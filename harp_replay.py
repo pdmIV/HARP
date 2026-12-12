@@ -51,7 +51,7 @@ def build_replay(run_dir: Path, view: dict, pricing_config: dict | None = None) 
         summary["recon_elapsed_seconds"] = max(0, round(
             (state.get("recon_finished_epoch") or state["started_epoch"] + elapsed)
             - state.get("recon_started_epoch", state["started_epoch"]), 2))
-        # Findings and artifact records are read-only. Replace their containers on change.
+        # Findings and artifact records are read-only. Replace their collections on change.
         return {"seconds": elapsed, "event": event, "summary": summary,
                 "activity": activity.copy(), "recon": state["recon"],
                 "flags": flags.copy(), "artifacts": artifacts}

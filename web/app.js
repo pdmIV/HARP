@@ -679,11 +679,9 @@
       commandChecks: local.command_checks || (local.provider === "zai" ? "essential" : "strict"), targetInput: cfg.target || "",
       htbVpnIp: cfg.htb_vpn_ip || "", htbVpnLocation: cfg.htb_vpn_location || "wsl",
       ovpnPath: cfg.htb_ovpn_path || "",
-      runtimeSelect: cfg.runtime || "docker", wslDistro: cfg.wsl_distro || "kali-linux",
-      wslUser: cfg.wsl_user || "kali", networkInput: cfg.network || "",
-      networkPolicy: cfg.network_policy || "internal_lab",
+      runtimeSelect: cfg.runtime || "wsl", wslDistro: cfg.wsl_distro || "kali-linux",
+      wslUser: cfg.wsl_user || "kali",
       scanPorts: cfg.scan_ports || "", configObjective: cfg.objective || "",
-      containerMemory: cfg.container_memory || "512m", containerCpus: cfg.container_cpus || "1",
       maxSteps: cfg.max_steps || "20", commandTimeout: cfg.command_timeout_seconds || "45",
       objectiveInput: cfg.objective || ""
     };
@@ -736,7 +734,6 @@
   function renderRuntimeFields() {
     const runtime = $("runtimeSelect").value;
     document.querySelectorAll("[data-runtime]").forEach(field => { field.hidden = field.dataset.runtime !== runtime; });
-    $("networkPolicy").disabled = runtime !== "docker";
     $("wslVpnControls").classList.toggle("hidden", runtime !== "wsl" || $("htbVpnLocation").value !== "wsl");
   }
 
@@ -764,10 +761,8 @@
       htb_ovpn_path: $("ovpnPath").value.trim(),
       runtime: $("runtimeSelect").value,
       wsl_distro: $("wslDistro").value.trim(), wsl_user: $("wslUser").value.trim(),
-      network: $("networkInput").value.trim(),
-      network_policy: $("networkPolicy").value, scan_ports: $("scanPorts").value.trim(),
-      objective: $("configObjective").value.trim(), container_memory: $("containerMemory").value.trim(),
-      container_cpus: Number($("containerCpus").value), max_steps: Number($("maxSteps").value),
+      network_policy: "vpn_bridge", scan_ports: $("scanPorts").value.trim(),
+      objective: $("configObjective").value.trim(), max_steps: Number($("maxSteps").value),
       whippet_enabled: $("whippetEnabled").checked,
       command_timeout_seconds: Number($("commandTimeout").value),
       oracle: {provider: $("oracleProvider").value, model: $("oracleModel").value.trim(),
@@ -1704,14 +1699,11 @@
         Number($("maxOutput").value) < 8192) $("maxOutput").value = 8192;
   });
   $("htbProfile").addEventListener("click", () => {
-    $("networkInput").value = "harp_vpn";
-    $("networkPolicy").value = "vpn_bridge";
     showPage("settings");
     $("targetInput").focus();
     toast("Enter the authorized HTB target IP, then save configuration");
   });
   $("runtimeSelect").addEventListener("change", () => {
-    if ($("runtimeSelect").value !== "docker") $("networkPolicy").value = "vpn_bridge";
     if ($("runtimeSelect").value === "wsl") $("htbVpnLocation").value = "wsl";
     renderRuntimeFields();
   });

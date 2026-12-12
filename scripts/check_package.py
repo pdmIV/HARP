@@ -32,11 +32,17 @@ def check_contents(dist):
                 "scripts/install-dependencies.sh", "harp_data/web/index.html",
                 "harp_data/web/app.js", "harp_data/web/app.css", "harp_data/web/favicon.svg",
                 "harp_data/web/fonts/Chomsky.woff2", "harp_data/web/fonts/LICENSE.txt",
-                "harp_data/Dockerfile.kali", "harp_data/harp.htb.example.json",
+                "harp_data/harp.htb.example.json",
                 "harp_data/scripts/install-dependencies.sh", "harp_data/scripts/research_fetch.py"]
     for name in required:
         if name not in wheel_names:
             raise RuntimeError("Missing packaged resource: " + name)
+    allowed_resources = {"harp_data/__init__.py", "harp_data/harp.example.json",
+                         "harp_data/harp.htb.example.json", "harp_data/harp.native.example.json",
+                         *(name for name in required if name.startswith("harp_data/"))}
+    for name in wheel_names:
+        if name.startswith("harp_data/") and name not in allowed_resources:
+            raise RuntimeError("Unexpected packaged resource: " + name)
     return wheels[0]
 
 
@@ -66,7 +72,6 @@ def main():
             run([command, *cli_args])
         # Exercise the packaged installer planning without provisioning the runner.
         run([python, "-c", "from scripts import install_dependencies as i; "
-             "assert i.ROOT.joinpath('Dockerfile.kali').is_file(); "
              "assert i.SCRIPT.is_file(); "
              "i.plan(i.parser().parse_args(['--runtime','wsl','--distro','synthetic','--user','labuser','--check']))"])
         reply = run([command, "mcp"], input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",

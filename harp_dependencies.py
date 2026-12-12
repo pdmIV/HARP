@@ -1,6 +1,7 @@
 """Cached offline runtime checks and explicitly requested dependency installation."""
 import collections
 import copy
+import hashlib
 import json
 from pathlib import Path
 import shlex
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 import harp_paths
 
 from scripts import install_dependencies as installer
@@ -44,9 +46,9 @@ print(json.dumps({"issues":issues,"missing":missing,"tools":tools}))
 
 
 def options(cfg, check=False):
-    runtime = cfg.get("runtime", "docker")
-    if runtime not in ("wsl", "native", "docker"):
-        raise ValueError("Choose WSL, native Kali, or Docker in Configuration")
+    runtime = cfg.get("runtime", "wsl" if sys.platform == "win32" else "native")
+    if runtime not in ("wsl", "native"):
+        raise ValueError("Choose Kali WSL or native Kali in Configuration")
     args = ["--runtime", runtime]
     if runtime == "wsl":
         args += ["--distro", cfg.get("wsl_distro", "kali-linux"), "--user", cfg.get("wsl_user", "kali")]
@@ -63,12 +65,36 @@ def identity(cfg):
 
 
 class DependencyManager:
+    @staticmethod
+    def cache_seconds(result):
+        return 43200 if result.get("status") == "ready" else 300
+
     def __init__(self, root):
         self.root = Path(root)
         self.lock = threading.RLock()
         self.cache = {}
         self.checking = set()
         self.installation = None
+        self.cache_file = self.root / ".dependency-check-cache.json"
+        self.fingerprint = hashlib.sha256(PROBE.encode() + installer.SCRIPT.read_bytes()).hexdigest()
+        try:
+            saved = json.loads(self.cache_file.read_text(encoding="utf-8"))
+            if (saved.get("fingerprint") == self.fingerprint and isinstance(saved.get("result"), dict) and
+                    time.time() - saved.get("checked_at", 0) < self.cache_seconds(saved["result"])):
+                self.cache[saved["key"]] = (time.monotonic(), saved["result"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+
+    def _persist(self, key, result):
+        self.root.mkdir(parents=True, exist_ok=True)
+        payload = {"fingerprint": self.fingerprint, "checked_at": time.time(),
+                   "key": key, "result": result}
+        temporary = self.cache_file.with_name(self.cache_file.name + "." + uuid.uuid4().hex + ".tmp")
+        try:
+            temporary.write_text(json.dumps(payload), encoding="utf-8")
+            temporary.replace(self.cache_file)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     @property
     def installing(self):
@@ -80,9 +106,9 @@ class DependencyManager:
         native = cfg.get("runtime") == "native"
         launcher = (("python3" if native else "python") + " scripts/install_dependencies.py"
                     if harp_paths.source_checkout() else "harp-ai deps")
-        return {"key": identity(cfg), "runtime": cfg.get("runtime", "docker"),
+        return {"key": identity(cfg), "runtime": cfg.get("runtime", "wsl"),
                 "target": (f"WSL {cfg.get('wsl_distro', 'kali-linux')} / {cfg.get('wsl_user', 'kali')}"
-                           if cfg.get("runtime") == "wsl" else "Native Kali / current user" if cfg.get("runtime") == "native" else "Docker harp-kali:latest"),
+                           if cfg.get("runtime") == "wsl" else "Native Kali / current user"),
                 "command": ("sudo -v && " if native else "") + launcher + " " + " ".join(args)}
 
     def status(self, cfg, force=False):
@@ -95,7 +121,7 @@ class DependencyManager:
             if self.installation and self.installation["key"] == key and self.installation["status"] == "installing":
                 return {**base, "status": "installing", "issues": [], "installation": copy.deepcopy(self.installation)}
             cached = self.cache.get(key)
-            if (force or cached is None or time.monotonic() - cached[0] > 300) and key not in self.checking:
+            if (force or cached is None or time.monotonic() - cached[0] > self.cache_seconds(cached[1])) and key not in self.checking:
                 self.checking.add(key)
                 threading.Thread(target=self._check, args=(copy.deepcopy(cfg), base), daemon=True).start()
             result = {**base, **(cached[1] if cached else {"status": "checking", "issues": []}),
@@ -111,9 +137,6 @@ class DependencyManager:
                         "--exec", "/bin/sh", "-lc", "exec timeout 20s python3 -c " + shlex.quote(PROBE)]
             elif cfg.get("runtime") == "native":
                 argv = ["timeout", "20s", "python3", "-c", PROBE]
-            else:
-                argv = ["docker", "run", "--rm", "--pull=never", "--network", "none", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m",
-                        "harp-kali:latest", "timeout", "20s", "python3", "-c", PROBE]
             result = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=25,
                                     creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
             if result.returncode:
@@ -126,6 +149,10 @@ class DependencyManager:
         with self.lock:
             self.cache[base["key"]] = (time.monotonic(), status)
             self.checking.discard(base["key"])
+        try:
+            self._persist(base["key"], status)
+        except OSError:
+            pass
 
     def install(self, cfg, expected_key):
         base = self.base(cfg)
@@ -164,3 +191,7 @@ class DependencyManager:
         with self.lock:
             self.installation.update(status=state, message=message, logs=list(logs))
             self.cache[base["key"]] = (time.monotonic(), {"status": state, "issues": [] if state == "ready" else [message]})
+        try:
+            self.cache_file.unlink(missing_ok=True)
+        except OSError:
+            pass

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Index recon hostnames and share the identity-probe port budget across recent candidates. Run bounded HTTP and initial SMB probes concurrently, skipping RID enumeration only after two transport failures. Send changed proxy evidence in detail with a compact indexed history and exact older-result lookup.
+- Retire the unused runtime and its installation, UI, package, and example assets. Reuse fingerprinted offline dependency checks across dashboard restarts, and avoid a duplicate full-port reconnaissance sweep while checking only AD ports the first sweep did not report open.
 - Preserve individually evidenced passwords and keys when a proxy bundles several `KEY=value` fields into one credential proposal. Distinguish reasoning-only oracle exhaustion from a truncated answer: lower effort for the former, allow a larger reply for the latter, and stop repeated failures. Add a configurable Z.AI no-answer watchdog without reducing the configured token allowance.
 - Host managed HTTP callbacks on the configured Windows VPN address for Kali WSL sessions, with standalone proxy start/status/stop actions, bounded request evidence, session cleanup, and guidance to verify reachability before interpreting callback silence.
 - Resume active hosted Hybrid sessions automatically after approved root commands finish, keeping exact-command approval and stop/budget checks. Flag denied advisory prerequisites for alternate-candidate research, and use CVSS to break ties among equally applicable returned CVE records.
@@ -53,7 +55,7 @@
 - Scale model read timeouts with the effective reasoning effort: 4 minutes for low/default, 6 for medium, 10 for high, and 20 for max/xhigh, including adaptive oracle changes.
 - Accept unused nullable oracle fields without format retries, while retaining type validation for executable commands.
 - Stream Z.AI completions to accommodate long reasoning and automatically retry oracle read timeouts or interrupted connections twice within the same cycle. Reject incomplete streams and log unknown interrupted-request usage.
-- Remove command and implementation character caps. Support complete multiline scripts through stdin transport in Kali WSL, native Kali and Docker, with complete syntax checks and exact root approvals.
+- Remove command and implementation character caps. Support complete multiline scripts through stdin transport in Kali WSL and native Kali, with complete syntax checks and exact root approvals.
 - Require English model-authored prose in proxy and hosted-oracle prompts, including format retries, while preserving exact evidence and executable content.
 - Restored live dashboard orbits and success-dismissal confetti when Windows animations are disabled. Added a shared On / Follow system setting / Off interface preference for live motion, replay and confetti, including settings backups.
 - Recognize terminal control sequences and separately echoed flag reads in Evil-WinRM transcripts, including both flags from one session, and stop automatically on verified captures.
