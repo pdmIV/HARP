@@ -2,11 +2,13 @@
 
 Use the [Recorded Sessions Picker](running-sessions.md#recorded-sessions-picker) to review an existing run. For a new installation, start with [Setup](setup.md).
 
+The supported model providers are Z.AI, NVIDIA NIM, and OpenAI. External MCP access is deprecated. References to Codex and Unsloth in older recordings and settings describe previous configurations.
+
 ## Installation and configuration
 
 | Guide | What it covers |
 | --- | --- |
-| [Setup](setup.md) | Windows with Kali WSL, native Kali Linux, and optional MCP access |
+| [Setup](setup.md) | Windows with Kali WSL and native Kali Linux |
 | [Package installation and releases](packaging.md) | The `harp-ai` launcher, upgrades, and [saved data locations](packaging.md#terminal-commands-and-saved-data) |
 | [Dependencies](dependencies.md) | Background checks, cached results, and the installation dialog |
 | [Configuration](configuration.md) | Models, API keys, appearance, limits, and pricing |

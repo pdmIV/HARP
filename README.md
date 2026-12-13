@@ -2,7 +2,9 @@
 
 <p align="center"><a href="https://peter-mora-iv.gitbook.io/harp-docs">https://peter-mora-iv.gitbook.io/harp-docs</a></p>
 
-HARP is a hierarchical AI-agent penetration-testing prototype for authorized labs. An oracle reviews deterministic reconnaissance and delegates objectives to a proxy model. HARP validates proposed commands, executes them through a logged Kali runtime, and records terminal evidence, artifacts, and outcomes. The dashboard uses hosted models for both roles. Codex can connect separately through the optional [MCP adapter](docs/setup.md#optional-mcp-access).
+HARP is a hierarchical AI-agent penetration-testing prototype for authorized labs. An oracle reviews deterministic reconnaissance and delegates objectives to a proxy model. HARP validates proposed commands, executes them through a logged Kali runtime, and records terminal evidence, artifacts, and outcomes.
+
+HARP limits model support to the Z.AI, NVIDIA NIM, and OpenAI APIs. External MCP access is deprecated and scheduled for removal. Older session records may still identify Codex or Unsloth.
 
 The current version is **v0.6.0** (research alpha). Check the Overview wordmark or run `harp-ai --version` to confirm your installed version. See [Unreleased changes](CHANGELOG.md#unreleased) for updates in the source tree. [Versioning](docs/versioning.md) explains the release and archive formats.
 
@@ -69,7 +71,7 @@ Use **Save session** to export a finished run as a ZIP. **Import session** opens
 
 | Guide                                            | Contents                                                                                                  |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| [Setup](docs/setup.md)                           | Prerequisites, Kali WSL, native Kali Linux, and MCP setup                                                   |
+| [Setup](docs/setup.md)                           | Prerequisites, Kali WSL, and native Kali Linux                                                              |
 | [Packaging and releases](docs/packaging.md)      | `harp-ai`, pipx installation, bundled resources, CI checks, and PyPI Trusted Publishing                    |
 | [Install dependencies](docs/dependencies.md)     | Kali installers, Whippet and AD tools, offline checks, and revision selection                       |
 | [Configuration](docs/configuration.md)           | Providers, model selection, API keys, limits, context, caching, costs, and access errors                  |
@@ -83,7 +85,6 @@ Use **Save session** to export a finished run as a ZIP. **Import session** opens
 | [Whippet batch queries](docs/whippet-batch.md)   | Whippet 0.7+ process reuse, protocol logging, capture refresh, and runtime cleanup                         |
 | [Host protection](docs/host-protection.md)       | Runtime boundaries, command validation, and root approvals                                                |
 | [Evaluation and limitations](docs/evaluation.md) | Experiment modes, recorded metrics, success verification, and prototype limits                            |
-| [Operator guide](AGENTS.md)                      | Instructions for Codex operators                                                                          |
 
 See the [documentation index](docs/README.md) for the full guide list and validation notes.
 

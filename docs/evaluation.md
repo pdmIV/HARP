@@ -14,7 +14,7 @@ The deterministic scan is identical in all modes. Record the provider, model ID,
 
 Kali commands run as the selected nonroot user. Nmap scan behavior depends on that user's permissions and the selected Kali runtime.
 
-Each session stores elapsed time, wall time to verified success, active time to success excluding command-review waiting, review wait time, success before human tactical intervention, proxy input and output tokens reported by the selected provider, model latency, proxy step count, oracle action count, and root approval count. `python harp.py report` prints one JSON record per run. A command review does not consume a proxy step or count as tactical human help. Use active time when comparing model performance; retain wall time for operational accounting. Codex plan token usage is left **unknown** unless you enter a trustworthy count with `record_oracle_usage`; HARP cannot infer plan usage or a marginal subscription price from its tool calls. Proxy token usage is marked incomplete if the selected provider omits usage fields.
+Each session stores elapsed time, wall time to verified success, active time to success excluding command-review waiting, review wait time, success before human tactical intervention, proxy input and output tokens reported by the selected provider, model latency, proxy step count, oracle action count, and root approval count. `python harp.py report` prints one JSON record per run. A command review does not consume a proxy step or count as tactical human help. Use active time when comparing model performance; retain wall time for operational accounting. Proxy token usage is marked incomplete if the selected provider omits usage fields.
 
 ## Adaptive reasoning: preliminary Cicada results
 
@@ -78,9 +78,9 @@ Compared with the initial run, the latest run used 50.0% fewer proxy steps, 56.6
 
 - The Cicada and Forest results describe individual runs. They do not establish a success rate across Windows environments.
 - WSL and native Kali do not report memory samples. A `null` value for `sampled_peak_kali_memory_mib` means no measurement was available. Older recordings can still show a peak if they include samples.
-- Root command approval depends on the Codex MCP tool policy loading in the Codex session. Inspect the approval prompt before using it. HARP's CLI refuses root commands.
+- For legacy MCP sessions, root command approval depends on the Codex MCP tool policy loading in the Codex session. Inspect the approval prompt before using it. HARP's CLI refuses root commands.
 - Obsidian integration is Markdown export plus bounded keyword retrieval. A full retrieval study and automatic vault synchronization are future experiments.
-- There is no automatic Codex plan token or local GPU power measurement. Those fields must come from external measurements.
+- Historical sessions may lack token counts or local GPU power measurements. Treat missing values as unknown.
 
 ## Display estimates and measured comparisons
 

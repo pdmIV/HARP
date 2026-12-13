@@ -21,4 +21,3 @@
       * [Transcript](docs/case-studies/cicada-2026-11-07/transcript.md)
   * [Versioning](docs/versioning.md)
 * [Changelog](CHANGELOG.md)
-* [HARP Codex operator guide](AGENTS.md)

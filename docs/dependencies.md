@@ -65,7 +65,7 @@ coverage. It is accepted for Whippet-compatible legacy collection rather than
 treated as the CE executable. `certipy-ad` is preferred when both Certipy command
 names are present. `enum4linux` is a different legacy tool; the installer still
 provides and checks `enum4linux-ng` separately.
-The oracle, proxy and Codex guidance explicitly prefer `enum4linux-ng` whenever
+The oracle and proxy guidance explicitly prefer `enum4linux-ng` whenever
 available, even when both tools are installed. Legacy `enum4linux` is a fallback
 for missing NG or an observed limitation, with the reason stated. This preference
 does not cause HARP to repeat completed reconnaissance.

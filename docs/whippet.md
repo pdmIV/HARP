@@ -31,8 +31,7 @@ Discovery is once per session; start a new session after changing installation.
 ## Workflow and model instructions
 
 Both hosted models receive the same versioned command card for AD sessions.
-Codex receives it through MCP session inspection and follows AGENTS.md. The card
-is regenerated on each delegation so context resets retain tool knowledge.
+The card is regenerated on each delegation so context resets retain tool knowledge.
 Non-AD sessions do not receive the card. Explicit Whippet terminal use also
 activates awareness, including for captures supplied after initial recon.
 
@@ -85,8 +84,8 @@ original paging metadata, and explicit `harp_context.context_omissions`. If a
 single node, path, or metadata envelope is too large, the whole result/report is
 omitted with a request to narrow the query. No partial proof is presented as a
 complete one. Omission counts are separate from Whippet's collection pagination.
-One-lead handoffs receive an initial allowance of 8,000 characters for Codex,
-hosted oracle recent evidence, and the proxy's first context-fit pass. If the
+One-lead handoffs receive an initial allowance of 8,000 characters for
+hosted oracle recent evidence and the proxy's first context-fit pass. If the
 complete lead still does not fit, HARP omits it explicitly and retains a report
 reference rather than truncating its proof or prerequisites.
 
@@ -97,10 +96,8 @@ cannot be saved as a complete report: rerun a narrower query or project properti
 Merged runtime diagnostics remain in the full event log and are flagged in context.
 
 This handling applies to proxy compaction, hosted-oracle recent/history windows,
-proxy evidence searches, and Codex MCP inspection. AD delegations return compact
-session inspection to Codex while full terminal output remains in the event log.
-Managed batch queries use the same structured handoffs. A dedicated query UI is
-not provided; use model delegation or the MCP query tool.
+and proxy evidence searches. Full terminal output remains in the event log.
+Managed batch queries use the same structured handoffs.
 
 ## Validation and evaluation
 

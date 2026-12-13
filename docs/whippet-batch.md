@@ -7,12 +7,6 @@ Whippet 0.8's `handoff` mode is available when the readiness mode list advertise
 
 ## Model entry points
 
-Codex calls the `whippet_query` MCP tool with these arguments:
-
-```json
-{"session":"runs/SESSION","inputs":["bloodhound.zip"],"request":{"mode":"triage","node":"USER@LAB.HTB","limit":3}}
-```
-
 Hosted oracles delegate query objectives to the proxy. The proxy can return this
 action instead of a shell command:
 
@@ -82,13 +76,13 @@ text included in model requests; model usage events retain total token costs.
 Query errors leave the process usable. Timeout, EOF, malformed JSON, incompatible
 handshake or correlation mismatch closes it and stops the proxy with an oracle
 help request. There is no automatic retry or runtime fallback. After reviewing
-the error, set `refresh: true` in the MCP tool arguments or proxy query action
+the error, set `refresh: true` in the proxy query action
 to start a new process. Missing batch support records an instruction to use the
 existing one-shot CLI or installed alternatives.
 
 A session manifest prevents another HARP launcher from silently starting a second
 connection. Explicit refresh retires the old connection through the selected
-runtime. Connections persist across delegations in hosted-oracle/MCP processes;
+runtime. Connections persist across delegations in hosted-oracle processes;
 standalone Python invocations close them on normal exit. No Kali service is
 installed. Older session records without batch capability metadata are checked
 again when the proxy or hosted oracle next runs.

@@ -46,12 +46,6 @@ tool list, offline checks, and selecting a reviewed Whippet revision.
 For example, `harp-ai deps --runtime native --check` verifies without installing.
 Never launch the whole application with sudo.
 
-Installing a wheel is also supported:
-
-```bash
-pipx install ./harp_ai-0.6.0-py3-none-any.whl
-```
-
 After the project is published to PyPI, the registry install becomes:
 
 ```bash
@@ -74,7 +68,6 @@ Kali's externally managed system Python with sudo pip or break-system-packages.
 | `harp-ai --no-browser --port 8765` | Print the private dashboard URL |
 | `harp-ai deps --help` | Kali dependency setup options |
 | `harp-ai cli --help` | Existing headless session commands |
-| `harp-ai mcp` | Stdio MCP adapter for Codex |
 | `harp-ai --home /path/to/operator-data` | Use an explicit saved-data directory |
 
 Installed copies save configuration, keys, runs, and control state under
@@ -87,28 +80,7 @@ data unless `HARP_HOME` is set. Existing data is not copied automatically.
 Use settings snapshots/session exports to migrate selectively, or point all
 processes at the same existing directory deliberately.
 
-For an installed Codex MCP server, set `command` to the absolute path returned
-by `which harp-ai` on Kali or `(Get-Command harp-ai).Source` in PowerShell,
-and set `args = ["mcp"]`. It needs no repository working directory. If using a
-custom home, set the same `HARP_HOME` for the dashboard and MCP server.
-Use the following MCP settings, replacing the executable path. Keep your local
-Codex configuration under `.codex/` or in your user configuration; `.codex/` is
-ignored by Git and is not distributed with HARP.
-
-```toml
-[mcp_servers.harp]
-command = "/absolute/path/to/harp-ai"
-args = ["mcp"]
-tool_timeout_sec = 1500
-default_tools_approval_mode = "auto"
-
-[mcp_servers.harp.tools.terminal_root]
-approval_mode = "approve"
-```
-
-Do not replace root approvals with automatic approval. For a source checkout,
-you can instead set `command` to your Python executable, `args` to the absolute
-path to `harp_mcp.py`, and `cwd` to the checkout root.
+Do not replace root approvals with automatic approval.
 
 The wheel contains the web UI, fonts and font license, example configurations,
 dependency installer, and research helper. Explicit build lists exclude operator

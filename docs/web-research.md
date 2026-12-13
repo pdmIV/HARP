@@ -86,7 +86,6 @@ Hosted search deduplication applies to search attempts, not cached text navigati
 | Returned source excerpt | Up to 6,000 characters, with extracted-text line references |
 | Hosted oracle research context | At most 9,000 serialized characters; older tasks reduced to an index |
 | Proxy research context | At most 3,000 serialized characters; may be omitted further during prompt compaction |
-| MCP research replies | At most 6,000 serialized characters; cached searches do not resend previous document reads |
 | Hosted research decisions | 16 per session, tracked separately from normal execution cycles and preserved across resumes |
 
 These are character limits, not exact tokenizer counts. HARP uses lexical matching to select passages. No additional routing, extraction or summarization model is invoked. Research uses the normal oracle planning response; a search/read result is applied on the next oracle turn. A deterministic zero-result refinement does not add a model turn. Research decisions use the separate 16-turn allowance rather than the execution-cycle budget, while both search attempts still consume task slots. All inference costs remain in the oracle ledger.
@@ -94,8 +93,6 @@ These are character limits, not exact tokenizer counts. HARP uses lexical matchi
 Search caches are separated by provider and actual wire query, normalized for case/whitespace; each adapter fixes its endpoint, sorting and page size. Literal legacy input cannot collide with an equivalent-looking compiled Boolean expression. Source reads are cached by source ID and URL. Attempts are reserved before external work and survive resumes. No automatic refresh, failed-request retry or alternate provider is used. The one planned zero-result refinement is linked to its initial task before external work. Snapshots are retained for session reproducibility, not as a fresh global CVE mirror. Rejected research returns feedback without terminating viable execution. A process crash can leave `.research_lock`; review the stopped process before manually removing it.
 
 ## Oracle interface
-
-Codex uses `web_search(session, reason=..., kind="cve", product=..., feature=..., alternatives=[...])`; general/legacy queries still use `query`. Structured fields and `query` are mutually exclusive. `year_scope` is optional. Source reads use `read_source(session, source_id, reason)`. Each reason identifies the missing information and its impact on the next step. Only source IDs returned by the session may be read.
 
 Hosted oracles return a standalone research decision through their existing JSON response:
 
@@ -115,7 +112,7 @@ To read a result, replace the query with `"source_id":"ID returned by search"`. 
 
 ## Continuing an important chain
 
-Search and source-fetch limits restrict further internet access, not the entire assessment. An exhausted task/source budget returns `research_feedback` to the hosted oracle without automatically ending its execution loop. It can use retained evidence, delegate verification, choose another valid action within remaining limits, or explain the actual missing prerequisite. Codex receives the tool error directly and can make the same decision. These limits do not authorize additional searches merely because the model labels them important.
+Search and source-fetch limits restrict further internet access, not the entire assessment. An exhausted task/source budget returns `research_feedback` to the hosted oracle without automatically ending its execution loop. It can use retained evidence, delegate verification, choose another valid action within remaining limits, or explain the actual missing prerequisite.  These limits do not authorize additional searches merely because the model labels them important.
 
 An excerpt is not the complete exploit or document. After a successful source read, request a bounded contiguous page of the retained extracted text when prerequisite steps or code are missing:
 
@@ -123,7 +120,7 @@ An excerpt is not the complete exploit or document. After a successful source re
 {"source_id":"SOURCE_ID","offset":0,"reason":"Read the full prerequisite sequence before using the published implementation"}
 ```
 
-Codex passes `offset` as an optional argument to `read_source`; hosted oracles use this object as their standalone `research` action. `offset` is a zero-based character position in retained extracted text. Follow the exact returned `next_offset`, or seek a specific character position, until the important section is complete. Pages have a bounded serialized size, include the source hash and total character count, and consume no additional network fetch or source slot. The requested page is prioritized in hosted oracle context; proxy context can still omit it explicitly to fit the proxy budget. The oracle should supply a complete implementation through the existing handoff when necessary. Do not execute fragments assembled from incomplete excerpts.
+`offset` is a zero-based character position in retained extracted text. Follow the exact returned `next_offset`, or seek a specific character position, until the important section is complete. Pages have a bounded serialized size, include the source hash and total character count, and consume no additional network fetch or source slot. The requested page is prioritized in hosted oracle context; proxy context can still omit it explicitly to fit the proxy budget. The oracle should supply a complete implementation through the existing handoff when necessary. Do not execute fragments assembled from incomplete excerpts.
 
 Full retained text now extends beyond the old 80,000-character cutoff up to the existing response-size limit. `source_truncated`, `context_omissions`, and pagination markers disclose incomplete coverage. Existing cached documents created under the old cutoff remain truncated and are not silently refetched. Oversized or unsupported sources, real execution budgets, operator stop, root approvals, and repeated unproductive behavior can still block a chain. These safeguards remain in effect.
 
@@ -174,4 +171,4 @@ Research-specific prompting and context are supplied only when the saved session
 
 New hosted sessions expose a capability-derived research opportunity when research is enabled. `decision_checkpoint` marks a specific moment to choose research or a local prerequisite check. It first asks for a harmless submission check when a printer is merely exposed, then favors a focused mechanism search once submission succeeds. The choice and later check outcome are retained in the session and shown in the event stream. An inconclusive local check can reopen the choice once; a failed search is not a negative target result. The checkpoint is guidance, not an automatic paid request or an execution block. The oracle can record `check.research_decision` explaining a better retained-source or local check. Unknown versions do not prevent advisory research about the reachable operation.
 
-After a source read, the oracle should translate the relevant passage into `check.research_basis`: source IDs, controlled input, execution sink, configuration prerequisites and one observable test. HARP records whether the cited sources were actually read and whether those fields are complete. This audit does not verify an external claim; the target check must still confirm applicability. Codex-as-oracle sees the same checkpoint through `inspect_session`. See [capability planning](capability-planning.md).
+After a source read, the oracle should translate the relevant passage into `check.research_basis`: source IDs, controlled input, execution sink, configuration prerequisites and one observable test. HARP records whether the cited sources were actually read and whether those fields are complete. This audit does not verify an external claim; the target check must still confirm applicability. See [capability planning](capability-planning.md).
