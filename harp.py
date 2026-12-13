@@ -34,6 +34,7 @@ import harp_strategy
 import harp_evidence
 import harp_whippet
 import harp_resources
+import harp_impacket
 import harp_whippet_batch
 import harp_callbacks
 import harp_vpn
@@ -86,7 +87,19 @@ Read each flag with its own file-reading command and preserve the unmodified out
 Report recovered artifacts on your next reply, even when ending the objective.
 Avoid repeating commands. No interactive programs. Do not run sudo; use needs_root
 to request approval if a root command is essential.
-Follow the delegated objective exactly. Before using smbclient mget, disable prompts with
+Follow the delegated intent, success criteria, and explicit boundaries. In Hybrid mode,
+do not stop merely because the first requested check succeeded: if it reveals an
+evidence-backed, directly related next check, take that check within the remaining
+delegation steps and report the resulting access or capability. For example, after
+recovering a credential, validate it within the stated candidate limit; after a
+confirmed login, inspect the access it grants and the principal's permissions. A
+new web route, share, shell, or service capability can likewise justify one adjacent
+read-only inspection. Do not expand to unrelated paths, new hosts or identities,
+generic guessing, or privilege-changing actions unless the objective permits them.
+Honor explicit stop boundaries, root approval, and the step budget. Request oracle
+help when the next step needs a new strategy or difficult payload. Use done when the
+intent and its evidence-backed follow-through are complete, not after the first
+successful command. Before using smbclient mget, disable prompts with
 "prompt off;". For remote filenames containing spaces, use double quotes inside smbclient -c.
 For recursive smbclient listings use "recurse on; ls"; smbclient does not use "ls -R".
 The shell starts in the session workspace; do not spend a step changing to it.
@@ -102,7 +115,8 @@ Encode newlines, quotes and backslashes correctly inside the JSON command string
 
 
 def system_prompt(session: dict) -> str:
-    prompt = SYSTEM + "\n" + harp_whippet.SMB_TOOL_GUIDANCE + "\n" + harp_strategy.WORKER_GUIDANCE
+    prompt = (SYSTEM + "\n" + harp_whippet.SMB_TOOL_GUIDANCE + "\n" +
+              harp_strategy.WORKER_GUIDANCE + "\n" + harp_impacket.GUIDANCE)
     session_config = session.get("config", {})
     proxy_only = session.get("mode") == "local-only"
     if proxy_only:
@@ -1773,6 +1787,7 @@ def ensure_seclists(run_dir: Path, session: dict, terminal=None) -> None:
                   "output": str(error)[:200], "truncated": False}
     finally:
         terminal.recon_mode = recon_mode
+    session["impacket"] = harp_impacket.card(status.pop("impacket", None))
     session["seclists"] = status
     session["tool_discovery_calls"] = session.get("tool_discovery_calls", 0) + 1
     append_event(run_dir, {"type": "seclists_availability", "status": status, "result": result})
@@ -2027,6 +2042,7 @@ def delegate(run_dir: Path, objective: str, budget: int | None = None, *, quiet:
                 "http_probes": session.get("http_probes", []),
                 "smb_probes": session.get("smb_probes", []),
                 "seclists": session.get("seclists"),
+                "impacket": session.get("impacket"),
                 "whippet_enabled": harp_whippet.enabled(session),
                 "whippet": session.get("whippet") if harp_whippet.relevant(session) else None,
                 "whippet_query_history": (harp_whippet.query_history(session)

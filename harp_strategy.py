@@ -7,6 +7,11 @@ GUIDANCE = """
 Before choosing a path, compare the observed service capabilities, versions, access,
 and configuration clues. Distinguish observations from hypotheses. Prefer a small
 check that discriminates between plausible paths over repeating one assumption.
+Choose identity and access hypotheses from target output, not a familiar lab name,
+an expected account naming pattern, or an earlier model plan. A principal that
+appears only in a command or plan is not a discovered account. If a bounded
+directory query does not support the sought identity class, record that result
+and compare other access routes before querying similar filters again.
 An inaccessible resource does not imply credentials are the only way forward.
 For local privilege escalation, compare candidate chains by attacker-controlled
 input, privileged consumer, trigger, and an observable result. Keep a promising
@@ -63,7 +68,9 @@ credential_test with candidates (each containing
 value, observation, quote), max_attempts (1..20), and rationale. observation is the
 one-based index into terminal observations, and quote must be an exact excerpt from
 that observation's output containing the candidate. Test only those candidates,
-within the stated total attempt cap, accounting for accounts/services and lockout.
+within the stated candidate-validation cap across accounts/services, accounting for
+lockout. Once a login succeeds, the same credential may be reused for bounded
+access and permission checks in the delegated intent; this is not a new guess.
 Use the plan to state the evidence, hypothesis and next discriminating check; do not
 provide private reasoning. After negative evidence, compare unexplored capabilities
 and missing prerequisites before retrying. Read the installed tool's help when flags
@@ -94,6 +101,11 @@ WORKER_GUIDANCE = """
 Keep execution within the delegated objective and authentication limits. Do not add
 generic password lists or enlarge a candidate set. If the objective lacks a password
 candidate supported by target evidence, request oracle help before online guessing.
+Do not turn a familiar host or lab name into an assumed account name or role.
+Distinguish names in target output from names supplied by the plan or command.
+After a verified positive result, follow one directly related evidence-gathering
+branch within the remaining steps when the objective permits it. Do not report done
+after the first success if access, identity, or permissions remain the stated goal.
 Check the installed tool's help when flags or protocol support are uncertain. Preserve
 the tested command's exit status when logging through a pipeline. Failed logins and
 transport errors are not successful coverage. Monitoring an existing job is not new

@@ -2,6 +2,7 @@
 
 import json
 import shlex
+import harp_impacket
 
 
 SECLISTS_PROBE = """
@@ -19,8 +20,9 @@ for candidate in candidates:
             roots.append(str(root))
 categories = [name for name in ('Discovery', 'Passwords', 'Usernames', 'Fuzzing')
               if roots and (Path(roots[0]) / name).is_dir()]
+""" + harp_impacket.PYTHON_PROBE + """
 print(json.dumps({'available': bool(roots), 'roots': roots,
-                  'categories': categories}, separators=(',', ':')))
+                  'categories': categories, 'impacket': impacket_tools}, separators=(',', ':')))
 """
 CHECK_COMMAND = "python3 -c " + shlex.quote(SECLISTS_PROBE)
 

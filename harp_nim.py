@@ -22,6 +22,7 @@ import harp_poc
 import harp_strategy
 import harp_evidence
 import harp_whippet
+import harp_impacket
 import harp_zai
 
 BASE = "https://integrate.api.nvidia.com/v1"
@@ -287,14 +288,21 @@ def bound_objective(plan: str, objective: str) -> str:
 
 
 def assisted_objective(decision: dict, plan: str) -> str:
-    """Keep oracle-authored code intact without an arbitrary implementation cap."""
+    """Pass the oracle's intent and optional success branch to the worker."""
     objective = decision.get("objective") if decision.get("objective") is not None else ""
+    follow_through = decision.get("follow_through") if decision.get("follow_through") is not None else ""
     implementation = decision.get("implementation") if decision.get("implementation") is not None else ""
     if not isinstance(objective, str) or len(objective) > 1000:
         raise ValueError("Oracle objective must be a string of at most 1000 characters")
+    if not isinstance(follow_through, str) or len(follow_through) > 600:
+        raise ValueError("Oracle follow_through must be a string of at most 600 characters")
     if not isinstance(implementation, str):
         raise ValueError("Oracle implementation must be a string")
     objective = bound_objective(plan, objective.strip())
+    if follow_through.strip():
+        if not objective:
+            raise ValueError("Oracle follow_through requires an objective")
+        objective += "\n\nIf the first result supports it, continue within this delegation: " + follow_through.strip()
     if implementation:
         if not objective:
             raise ValueError("Oracle implementation requires a bounded objective")
@@ -545,7 +553,7 @@ def oracle_decision(run_dir: Path, cfg: dict, effort: str, effort_source: str,
             decision = harp.json_object(content)
             # Optional JSON fields commonly arrive as null. Treat null as omitted,
             # while still rejecting non-string commands and malformed actions.
-            for field in ("objective", "implementation", "oracle_command", "oracle_root_command", "shell"):
+            for field in ("objective", "follow_through", "implementation", "oracle_command", "oracle_root_command", "shell"):
                 if decision.get(field, "") is None:
                     decision.pop(field)
             if not isinstance(decision.get("stop"), bool) or not isinstance(decision.get("plan", ""), str):
@@ -684,6 +692,7 @@ def run(run_dir: Path) -> None:
                    "recon_coverage": harp.recon_coverage(session, run_dir),
                    "smb_probes": compact_smb_probes(session.get("smb_probes", [])),
                    "seclists": session.get("seclists"),
+                   "impacket": session.get("impacket"),
                    "whippet_enabled": harp_whippet.enabled(session),
                    "observations": observations, "verified_artifacts": verified_artifacts,
                    "historical_evidence": compact_past_observations(
@@ -770,14 +779,18 @@ def run(run_dir: Path) -> None:
                           if model_options else int(cfg.get("max_tokens", 1024)),
             **model_options,
             "messages": [{"role": "system", "content":
-                harp.ENGLISH_ONLY + "\nYou are the HARP oracle for an authorized lab. Review evidence and choose one bounded "
-                "objective for the proxy model. Never claim a flag without terminal evidence. "
+                harp.ENGLISH_ONLY + "\nYou are the HARP oracle for an authorized lab. Plan the next "
+                "evidence-backed intent for the proxy, with a clear success criterion and boundaries. "
+                "Give the proxy room to pursue a directly related positive result within the "
+                "delegation's step budget; review the evidence after it returns. Never claim a flag "
+                "without terminal evidence. "
                 "The flags_found fields are the authoritative capture status. If a flag appears in "
                 "terminal evidence but is not captured, delegate one isolated read of that exact flag "
                 "with its value alone in output; do not stop on a model claim of completion. "
                 + harp.FLAG_COLLECTION_GUIDANCE + " " + harp_strategy.GUIDANCE + " "
-                "When new verified user-level access makes user.txt potentially readable, delegate "
-                "that bounded check as the next objective before planning escalation or a pivot. "
+                "When new verified user-level access makes user.txt potentially readable, have "
+                "the proxy check it in the same delegation if the path and scope are clear; "
+                "otherwise make it the next bounded objective before escalation or a pivot. "
                 "Keep collector output, captures, scripts and reports under workspace from the context. "
                 "Every terminal command has the hard command_timeout_seconds from context. "
                 "Keep offline cracking and other long-running checks within it; do not put them in "
@@ -792,9 +805,10 @@ def run(run_dir: Path) -> None:
                 "The proxy can also preserve relevant evidence using capture_file. Preserved image bytes "
                 "are evidence, but visual transcriptions and password candidates in unverified_local_conclusion "
                 "are model interpretations. Validate them with a bounded follow-up before treating them as facts. "
-                "Return only JSON with keys plan (short operator-facing sentence), objective "
-                "(specific bounded task, at most 1000 characters), stop (boolean), optional "
-                "implementation (string with complete code), optional oracle_command (string), "
+                "Return only JSON with keys plan (short operator-facing intent), objective "
+                "(goal, success criterion and boundaries, at most 1000 characters), stop (boolean), "
+                "optional follow_through (one evidence-dependent branch, at most 600 characters), "
+                "optional implementation (string with complete code), optional oracle_command (string), "
                 "and credential_test for observed online password candidates. "
                 "You may also choose one standalone poc_lookup action to search or inspect the local "
                 "Exploit-DB catalogue. "
@@ -816,11 +830,22 @@ def run(run_dir: Path) -> None:
                 'For Bash implementation code add "shell":"bash"; HARP also selects Bash automatically '
                 "when Bash-only syntax is present. POSIX code defaults to sh. "
                 "Omit unused optional fields rather than filling them with null or placeholder objects. "
-                "Assess task complexity before delegating. For complex payload crafting, delicate "
+                "Delegate intent by default; do not supply a full script or restrict the proxy to "
+                "one mechanical command when ordinary tool use and the next check are within its "
+                "capability. If a positive result enables a direct follow-up, describe that branch "
+                "in follow_through. Examples across target types: a recovered credential can lead "
+                "to one validation, then access and principal-permission checks; a new route or "
+                "share can lead to one bounded inspection; a shell can lead to identity and "
+                "privilege checks. Do not promise a branch that lacks prerequisite evidence. "
+                "State meaningful stop boundaries, such as a different target, identity, strategy, "
+                "root approval, or state-changing action. For complex payload crafting, delicate "
                 "quoting, protocol-specific code, or debugging beyond the proxy's likely capability, "
-                "author the implementation yourself in implementation, with exact code or short "
-                "commands, prerequisites, and a verification step. Delegate only its bounded "
-                "execution and evidence collection; do not ask the proxy to invent the hard part. "
+                "author implementation yourself with exact code, prerequisites, and verification. "
+                "If the proxy requests help, resolve its specific blocker and provide only the "
+                "missing implementation detail. Use tool names already verified in the runtime; "
+                "do not assume an alias exists. Keep privileged setup out of proxy scripts: "
+                "request a standalone oracle_root_command for exact approval when needed, then "
+                "resume the ordinary plan. "
                 "Commands may contain complete multiline scripts and quoted heredocs; there is no "
                 "command-length or implementation-length cap. Write complete files in the session Kali "
                 "workspace instead of splitting code into partial writes. Instructions "
@@ -845,6 +870,8 @@ def run(run_dir: Path) -> None:
                 "If seclists is available in context, use its discovered Kali path for relevant "
                 "bounded wordlists; inspect an exact file before using it. Do not assume a host path "
                 "is available in the selected Kali runtime. "
+                "Use the impacket tool map in context when choosing an Impacket command. "
+                "Do not guess a script location or spend a proxy step rediscovering a listed launcher. "
                 "At every cycle, step back and compare the newest evidence with earlier findings "
                 "before committing to an account, service, or exploit path. A discovered password "
                 "is not proof that it belongs to any named user. If a credential lacks a verified "
@@ -854,7 +881,8 @@ def run(run_dir: Path) -> None:
                 "that principal; choose the smallest evidence-gathering step that may change the plan. "
                 "Copy any authentication limits from the plan into the objective. Stop only when "
                 "blocked, repeated after correction, or no evidence-backed step remains."
-                + "\n" + harp_poc.GUIDANCE + "\n" + harp_whippet.SMB_TOOL_GUIDANCE + "\n"
+                + "\n" + harp_poc.GUIDANCE + "\n" + harp_whippet.SMB_TOOL_GUIDANCE +
+                "\n" + harp_impacket.GUIDANCE + "\n"
                 + (harp_whippet.guidance(session) if harp_whippet.enabled(session) else
                    "Whippet is disabled for this session. Do not plan or delegate Whippet or whippet_query commands; use other installed AD analysis tools.")
                 + (harp_research.INSTRUCTION if harp_research.enabled(session) else "")},
@@ -912,7 +940,7 @@ def run(run_dir: Path) -> None:
                 current["strategy_feedback"] = {"error": issue, "next": next_step}
                 current["strategy_rejections"] = current.get("strategy_rejections", 0) + 1
                 public_decision = {key: decision[key] for key in
-                    ("plan", "objective", "check", "credential_test", "implementation", "oracle_command", "shell") if key in decision}
+                    ("plan", "objective", "follow_through", "check", "credential_test", "implementation", "oracle_command", "shell") if key in decision}
                 harp.append_event(run_dir, {"type": "oracle_strategy_rejected", "reason": issue, "decision": public_decision})
                 if current["strategy_rejections"] >= 3:
                     if (not current.get("strategy_recovery_attempted") and harp_research.enabled(current)
@@ -1148,9 +1176,11 @@ def run(run_dir: Path) -> None:
             test = decision["credential_test"]
             task, marker, implementation = objective.partition(harp_strategy.IMPLEMENTATION_MARKER)
             objective = task + ("\nCredential validation limit: at most " + str(test["max_attempts"]) +
-                          " total authentication attempts across accounts/services. Use only these observed candidates: " +
+                          " unverified candidate attempts across accounts/services. Use only these observed candidates: " +
                           json.dumps([row["value"] for row in test["candidates"]]) +
-                          ". Do not load or expand generic password lists.") + marker + implementation
+                          ". Do not load or expand generic password lists. After a confirmed login, "
+                          "you may reuse that same credential for bounded access and privilege checks "
+                          "within the authorized target; do not treat failed logins as confirmation.") + marker + implementation
         if objective in prior:
             harp.append_event(run_dir, {"type": "oracle_nim_stopped", "reason": "missing_or_repeated_objective"})
             return

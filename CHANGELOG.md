@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Remove the Hybrid prompt's preference for `enum4linux-ng`. SMB enumeration guidance now lets the models choose an installed tool for the observed question; Whippet availability no longer presents one default SMB enumerator.
+- Discover commonly used Impacket launchers once in the selected Kali runtime and pass the actual executable or script path map to both Hybrid models. Remove account-pattern assumptions from planning guidance and require target output before treating a principal or role as discovered.
+- Shift Hybrid handoffs toward oracle-planned intent and proxy-led evidence gathering. Add optional conditional `follow_through` guidance, let the proxy pursue a directly related positive result within its delegation budget, and reserve oracle-authored scripts for difficult implementation or a specific blocker. Count `credential_test` attempts as unverified candidate checks; after a confirmed login, permit bounded reuse for access and permission checks.
 - Recognize Hashcat's normal `hash:plaintext` result when its status is `Cracked`, use it as credential provenance for one literal Oracle only login check, and reject progress-only candidates as credential artifacts. Reset consecutive strategy rejections on manual oracle resume while preserving correction feedback.
 - Preserve literal plaintext password candidates recovered from PowerShell `ConvertTo-SecureString -AsPlainText` output as evidence-backed credential artifacts. In Oracle only, derive a one-attempt credential test from that exact observation when the oracle proposes one literal login check, avoiding a repeated missing-`credential_test` rejection. Accept optional evidence-backed artifact proposals from the oracle.
 - Move **Resume oracle** beside the session start/stop button and show it only for a stopped, active hosted oracle with no pending approval. Remove the manual delegation card and its dashboard API action; keep model-directed delegation inside HARP.

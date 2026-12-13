@@ -366,9 +366,64 @@ class StrategyTests(unittest.TestCase):
                  patch.object(harp, "delegate") as delegate:
                 harp_nim.run(path)
             task = delegate.call_args.args[1]
-            self.assertIn("at most 1 total authentication attempts", task)
+            self.assertIn("at most 1 unverified candidate attempts", task)
+            self.assertIn("After a confirmed login", task)
             self.assertTrue(task.endswith(strategy.IMPLEMENTATION_MARKER + decision["implementation"]))
             self.assertEqual(harp_nim.oracle_observations(state, {})[0][0]["observation"], 1)
+
+    def test_hybrid_handoff_carries_conditional_follow_through_without_script(self):
+        decision = {"objective": "Determine whether the recovered credential works",
+                    "follow_through": "If it works, inspect the access and permissions it grants"}
+        task = harp_nim.assisted_objective(decision, "Validate access")
+        self.assertIn(decision["objective"], task)
+        self.assertIn(decision["follow_through"], task)
+        self.assertNotIn(strategy.IMPLEMENTATION_MARKER, task)
+        with self.assertRaisesRegex(ValueError, "requires an objective"):
+            harp_nim.assisted_objective({"objective": "", "follow_through": "Inspect access"}, "")
+        with self.assertRaisesRegex(ValueError, "at most 600"):
+            harp_nim.assisted_objective({"objective": "Inspect access", "follow_through": "a" * 601}, "")
+
+    def test_hybrid_orchestration_delivers_follow_through_to_proxy(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            self.session(path)
+            decisions = iter((
+                {"plan": "Inspect access", "objective": "Validate the observed credential",
+                 "follow_through": "On success, inspect its access and privileges", "stop": False},
+                {"plan": "Review complete", "objective": "", "stop": True},
+            ))
+            with patch.object(harp_zai, "chat", side_effect=lambda *_args, **_kwargs: {
+                    "choices": [{"message": {"content": json.dumps(next(decisions))}}]}), \
+                 patch.object(harp, "delegate") as delegate:
+                harp_nim.run(path)
+            self.assertEqual(delegate.call_count, 1)
+            self.assertIn("On success, inspect its access and privileges", delegate.call_args.args[1])
+
+    def test_hybrid_worker_prompt_allows_bounded_success_branch(self):
+        session = {"mode": "hybrid", "runtime": "native", "workspace": "/workspace",
+                   "config": {"local": {}, "oracle": {}}}
+        prompt = harp.system_prompt(session)
+        self.assertIn("directly related next check", prompt)
+        self.assertIn("Honor explicit stop boundaries", prompt)
+        self.assertIn("Use done when the", prompt)
+        self.assertNotIn("prefer enum4linux-ng", prompt.lower())
+
+    def test_hybrid_oracle_is_prompted_to_plan_intent_before_scripting(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
+            path = Path(temp)
+            self.session(path)
+            prompts = []
+            def chat(_config, body, **_kwargs):
+                prompts.append(body["messages"][0]["content"])
+                return {"choices": [{"message": {"content":
+                    '{"plan":"Review complete","objective":"","stop":true}'}}]}
+            with patch.object(harp_zai, "chat", side_effect=chat):
+                harp_nim.run(path)
+            self.assertIn("Delegate intent by default", prompts[0])
+            self.assertIn("optional follow_through", prompts[0])
+            self.assertIn("provide only the missing implementation detail", prompts[0])
+            self.assertIn("Keep privileged setup out of proxy scripts", prompts[0])
+            self.assertNotIn("prefer enum4linux-ng", prompts[0].lower())
 
 
 if __name__ == "__main__":

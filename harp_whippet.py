@@ -6,15 +6,14 @@ import json
 import shlex
 
 
-SMB_TOOL_GUIDANCE = """For additional SMB enumeration, prefer enum4linux-ng over
-enum4linux whenever enum4linux-ng is installed, including when both are available.
-Use legacy enum4linux only if enum4linux-ng is unavailable or an observed limitation
-requires that fallback; state the reason. They have different CLIs: check the chosen
-tool's help rather than copying flags between them. Keep queries bounded to the
-objective, and do not repeat completed startup probes merely to use another tool.
-An enum4linux-ng "Random Username" is a negative control for comparison, not a
-verified guest account or a credential candidate. Use an explicitly observed
-principal and authentication result before treating a session as authenticated.
+SMB_TOOL_GUIDANCE = """Choose SMB enumeration tools from the observed service,
+the specific unanswered question, and the commands available in the selected Kali
+runtime. Check the chosen tool's own help rather than copying flags from another
+tool. Keep queries bounded to the objective, and do not repeat completed startup
+probes merely to try another tool. A tool-generated random username is a negative
+control for comparison, not a verified guest account or credential candidate. Use
+an explicitly observed principal and authentication result before treating a
+session as authenticated.
 """
 
 
@@ -25,12 +24,12 @@ tool availability first; if missing, use installed alternatives, do not repeated
 install it. Establish the current principal through verified authentication.
 Use the exact names in whippet.tool_executables when supplied. bloodhound-python
 is the legacy collector, not the CE collector; inspect its own help for collection
-flags. certipy-ad and certipy are alternative executable names. enum4linux is a
-different legacy tool from enum4linux-ng; do not reuse their flags interchangeably.
+flags. certipy-ad and certipy are alternative executable names. Check each chosen
+collector's own help rather than transferring flags between tools.
 Start: whippet capture.zip --triage 'USER@DOMAIN' --limit 3
 Whippet 0.8 one lead: whippet capture.zip --handoff 'USER@DOMAIN' --lead-query acl-control --lead-index 0
 Focus: whippet capture.zip --findings acl-control --principal 'USER@DOMAIN' --limit 3
-Lookup: whippet capture.zip --search 'svc' --limit 3
+Lookup: whippet capture.zip --search 'EVIDENCE-SUPPORTED-TERM' --limit 3
 Inspect: whippet capture.zip --node 'EXACT-NAME-OR-SID' --limit 3
 Project: whippet capture.zip --objects computer --select name operatingsystem --limit 3
 Explain: whippet capture.zip --explain 'SOURCE' 'TARGET' GenericAll
@@ -93,7 +92,7 @@ CHECK_COMMAND = (
     "\"batch_compatible\":bool(r and r.returncode==0 and \"--batch-ready\" in h),"
     "\"tool_executables\":{k:next((n for n in v if shutil.which(n)),None) for k,v in "
     "{\"bloodhound_collector\":[\"bloodhound-ce-python\",\"bloodhound-python\"],"
-    "\"certipy\":[\"certipy-ad\",\"certipy\"],\"smb_enumerator\":[\"enum4linux-ng\",\"enum4linux\"]}.items()}}))'"
+    "\"certipy\":[\"certipy-ad\",\"certipy\"]}.items()}}))'"
 )
 
 
