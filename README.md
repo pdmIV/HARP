@@ -4,9 +4,9 @@
 
 HARP is a hierarchical AI-agent penetration-testing prototype for authorized labs. An oracle reviews deterministic reconnaissance and delegates objectives to a proxy model. HARP validates proposed commands, executes them through a logged Kali runtime, and records terminal evidence, artifacts, and outcomes.
 
-HARP limits model support to the Z.AI, NVIDIA NIM, and OpenAI APIs. External MCP access is deprecated and scheduled for removal. Older session records may still identify Codex or Unsloth.
+HARP supports the Z.AI, NVIDIA NIM, and OpenAI APIs. Its dashboard and hosted models run the session without an external MCP server or a Codex connection. Older session records may still identify Codex or Unsloth; those model configurations must be replaced before starting a new run.
 
-The current version is **v0.6.0** (research alpha). Check the Overview wordmark or run `harp-ai --version` to confirm your installed version. See [Unreleased changes](CHANGELOG.md#unreleased) for updates in the source tree. [Versioning](docs/versioning.md) explains the release and archive formats.
+The current version is **v1.0.0a1** (research alpha). Check the Overview wordmark or run `harp-ai --version` to confirm your installed version. See the [release notes](CHANGELOG.md#100a1---2026-12-13) for this version. [Versioning](docs/versioning.md) explains the release and archive formats.
 
 For complex work, a hosted oracle can provide an exact implementation for the proxy to execute, and the proxy can request oracle help when it encounters a blocker. Z.AI GLM-5.3 and GLM-5.3-Flash sessions can use configurable oracle evidence depth and larger token ceilings; see [GLM configuration](docs/configuration.md#zai-api--glm) for practical starting settings.
 
@@ -95,3 +95,7 @@ See the [Cicada case study](docs/case-studies/cicada-2026-11-07/) for a complete
 Use HARP only against targets you are authorized to assess. Model claims are not proof of success. HARP records `user.txt` and `root.txt` flags from terminal evidence and preserves session logs for review. You can stop an active session or permanently delete a finished session and its logs in the command center. Completed reconnaissance is cached separately and reused for matching new sessions; a focused `.htb` hostname check can identify the same box at a new IP. Select **Refresh reconnaissance** to scan again. Root commands require approval.
 
 WSL uses your existing distribution. Session files persist, and HARP does not impose per-session CPU or memory limits in WSL. Read [Host protection](docs/host-protection.md) before choosing a runtime. Keep API keys out of Git. Review and explicitly authorize session evidence before publishing it, as with the linked case study.
+
+## Development disclosure
+
+OpenAI Codex assisted with HARP's development and documentation. It is not part of the installed application or its model orchestration. Recorded experiments retain the application version and configuration used at the time; the v0.6.0 results were not rerun for this release.

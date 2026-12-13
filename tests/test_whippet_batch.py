@@ -6,7 +6,6 @@ import unittest
 from unittest.mock import patch
 
 import harp
-import harp_mcp
 import harp_whippet
 import harp_whippet_batch as batch
 
@@ -184,7 +183,7 @@ class BatchTests(unittest.TestCase):
             harp.whippet_query(self.root, ["capture.zip"], {"mode": "triage"}, session=state)
         terminal.assert_not_called()
 
-    def test_api_records_structured_evidence_and_mcp_contract(self):
+    def test_api_records_structured_evidence(self):
         state = {"status": "active", "recon": [{"port": 88}, {"port": 389}], "mode": "hybrid",
                  "whippet": {"batch_compatible": True, "executable": "normal"},
                  "config": {"command_timeout_seconds": 30}, "oracle_actions": 0, "observations": []}
@@ -193,7 +192,6 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(state["oracle_actions"], 1)
         self.assertTrue((self.root / result["whippet_report"]).is_file())
         self.assertIn("harp_context", json.loads(harp_whippet.observation(result)["output"]))
-        self.assertIn("whippet_query", harp_mcp.TOOLS)
 
     def test_cleanup_cannot_kill_a_new_owners_connection(self):
         manifest = self.root / "whippet_batch.json"

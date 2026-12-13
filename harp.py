@@ -267,7 +267,7 @@ def clear_retired_model_settings(cfg: dict) -> dict:
         model = cfg.setdefault(role, {})
         if model.get("api_key_env") == "UNSLOTH_API_KEY":
             model.pop("api_key_env")
-        if model.get("provider", "unsloth" if role == "local" else "codex") in ("unsloth", "codex"):
+        if model.get("provider") in ("unsloth", "codex"):
             for field in ("base_url", "api_key_env", "access_program", "input_usd_per_million",
                           "output_usd_per_million", "cached_input_usd_per_million", "cache_write_usd_per_million"):
                 model.pop(field, None)
@@ -1914,7 +1914,7 @@ def direct_exec(run_dir: Path, command: str, *, quiet: bool = False) -> None:
     append_event(run_dir, {"type": "oracle_terminal", "result": result})
     harp_artifacts.capture_flags_from_result(run_dir, result)
     harp_artifacts.capture_observed_credentials(run_dir, result)
-    append_note(run_dir, "Codex terminal: " + command[:80], result["output"][:8000])
+    append_note(run_dir, "Operator terminal: " + command[:80], result["output"][:8000])
     save_session(run_dir, session)
     harp_artifacts.maybe_mark_flag_success(run_dir)
     if not quiet:
@@ -2590,10 +2590,10 @@ def main(argv=None) -> None:
             p.add_argument("--output", type=Path, default=harp_paths.data_dir() / "runs")
             p.add_argument("--mode", choices=["local-only", "oracle-only", "frontier-only", "hybrid"], default="hybrid")
             p.add_argument("--fresh-recon", action="store_true", help="Ignore saved reconnaissance and scan again")
-    for name in ("inspect", "exec", "root-exec", "delegate", "mark-human", "mark-success", "record-oracle-usage", "finish"):
+    for name in ("inspect", "exec", "delegate", "mark-human", "mark-success", "record-oracle-usage", "finish"):
         p = sub.add_parser(name)
         p.add_argument("session", type=Path)
-        if name in ("exec", "root-exec"):
+        if name == "exec":
             p.add_argument("command_text")
         elif name == "delegate":
             p.add_argument("objective")
@@ -2628,8 +2628,6 @@ def main(argv=None) -> None:
         print("Recon:", json.dumps(load_session(run_dir)["recon"]))
     elif args.command == "exec":
         direct_exec(run_dir, args.command_text)
-    elif args.command == "root-exec":
-        raise RuntimeError("Root commands require the MCP terminal_root tool with human approval")
     elif args.command == "delegate":
         delegate(run_dir, args.objective, args.steps)
     elif args.command == "mark-human":

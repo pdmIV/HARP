@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import harp
-import harp_mcp
 import harp_nim
 import harp_whippet as whippet
 
@@ -173,31 +172,6 @@ class WhippetTests(unittest.TestCase):
                 compact = json.loads(whippet.observation(result, 1800)["output"])
                 self.assertIn("harp_context", compact)
                 self.assertIn("warnings", compact)
-
-    def test_codex_inspection_and_direct_query_use_structured_results(self):
-        state = {"recon": [{"port": 88}, {"port": 389}], "observations": [observation()],
-                 "memory_notes": [], "whippet": {"available": True, "compatible": True}}
-        with patch.object(harp_mcp, "run_path", return_value=Path.cwd()), \
-             patch.object(harp, "load_session", return_value=state), \
-             patch.object(harp, "summarize", return_value={"last_delegate_stop": "step_budget"}), \
-             patch.object(harp_mcp.harp_artifacts, "flag_status", return_value={}), \
-             patch.object(harp_mcp.harp_artifacts, "list_artifacts", return_value=[]), \
-             patch.object(harp, "direct_exec") as run:
-            context = json.loads(harp_mcp.inspect_session("session"))
-            self.assertIn("tool card v1", context["whippet_guidance"])
-            self.assertIn("harp_context", json.loads(context["recent_observations"][0]["output"]))
-            reply = json.loads(harp_mcp.terminal("session", state["observations"][0]["command"]))
-            self.assertIn("harp_context", json.loads(reply["output"]))
-            self.assertTrue(run.call_args.kwargs["quiet"])
-
-    def test_ad_delegation_returns_compact_inspection_without_stream_replay(self):
-        state = {"recon": [{"port": 88}, {"port": 389}]}
-        with patch.object(harp_mcp, "run_path", return_value=Path.cwd()), \
-             patch.object(harp, "load_session", return_value=state), \
-             patch.object(harp, "delegate") as delegate, \
-             patch.object(harp_mcp, "inspect_session", return_value="compact"):
-            self.assertEqual(harp_mcp.delegate_local("session", "inspect one lead", 2), "compact")
-            self.assertTrue(delegate.call_args.kwargs["quiet"])
 
 
 if __name__ == "__main__":

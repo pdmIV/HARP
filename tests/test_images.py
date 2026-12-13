@@ -10,7 +10,6 @@ from unittest.mock import Mock, patch
 
 import harp
 import harp_artifacts
-import harp_mcp
 import harp_web
 import harp_zai
 
@@ -116,10 +115,8 @@ class ImageTests(unittest.TestCase):
             self.assertEqual(state["observations"], [])
             self.assertEqual(len(state["local_calls"]), 2)
             self.assertNotIn("base64", (path / "events.jsonl").read_text())
-            with patch.object(harp_mcp, "run_path", return_value=path):
-                inspection = json.loads(harp_mcp.inspect_session(str(path)))
-            self.assertTrue(inspection["proxy_image_input_available"])
-            self.assertIn("synthetic-example", inspection["unverified_local_conclusion"])
+            self.assertTrue(harp.supports_image_input(harp.load_session(path)["config"]["local"]))
+            self.assertIn("synthetic-example", harp.load_session(path)["local_conclusion"])
 
     def test_unsupported_model_stops_without_commands(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:

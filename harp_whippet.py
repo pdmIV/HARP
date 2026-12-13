@@ -59,7 +59,7 @@ does not invalidate earlier leads; inspect route_diagnostic and prior_triage.
 The trusted-host live overlay is not wired to HARP. Verify target access through
 HARP terminal evidence; never send model claims as verified overlay updates.
 When whippet.batch_compatible is true, prefer HARP-managed queries over CLI reloads.
-Codex uses whippet_query(session, inputs, request, refresh=false). Proxy replies:
+HARP uses whippet_query(session, inputs, request, refresh=false). Proxy replies:
 {"thought":"brief reason","whippet_query":{"inputs":["capture.zip"],"request":{"mode":"triage","node":"USER@DOMAIN","limit":3}},"done":false}
 The hosted oracle delegates these queries to the proxy. Batch request field map:
 triage/node/memberships/gpo-scope use node; handoff uses node, optional query and

@@ -16,8 +16,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command")
     # Let each existing command own its argument validation and help.
     for name, help_text in (("deps", "Install/check tools in an explicit Kali runtime"),
-                            ("cli", "Headless session commands; use cli --help"),
-                            ("mcp", "Run the stdio MCP server")):
+                            ("cli", "Headless session commands; use cli --help")):
         command = commands.add_parser(name, help=help_text, add_help=False)
         command.add_argument("arguments", nargs=argparse.REMAINDER)
     # parse_known_args allows a subcommand's flags, including its --help.
@@ -33,13 +32,6 @@ def main(argv=None):
         elif args.command == "cli":
             import harp
             harp.main(forwarded)
-        elif args.command == "mcp":
-            if forwarded:
-                parser.error("mcp does not accept arguments")
-            import harp_paths
-            harp_paths.ensure_data_dir()
-            import harp_mcp
-            harp_mcp.main()
         else:
             if forwarded:
                 parser.error("unrecognized arguments: " + " ".join(forwarded))

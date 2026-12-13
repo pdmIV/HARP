@@ -94,7 +94,7 @@ runs. It tests Python 3.10, 3.13, and 3.14 on Linux and Windows, runs the dashbo
 JavaScript tests, builds an sdist and a wheel from that sdist, checks metadata
 with Twine, and uploads both as `python-distributions` artifacts. Separate clean
 venvs install the wheel outside the checkout on Linux/Windows and exercise the
-CLI, MCP initialization, HTTP dashboard, static assets, and data isolation.
+CLI, supported provider scope, HTTP dashboard, static assets, and data isolation.
 No model calls, target assessment, or Kali tool installation run in CI.
 
 `.github/workflows/release.yml` runs when a GitHub release is published. It calls
@@ -114,7 +114,7 @@ Before the first registry release, configure these once:
    that tag. Pushing a tag alone does not publish with this workflow.
 
 No PyPI API token is required. Publishing a GitHub prerelease also triggers the
-workflow; use a corresponding PEP 440 prerelease version such as `0.7.0a1`.
+workflow; use a corresponding PEP 440 prerelease version such as `1.0.0a1`.
 PyPI versions cannot be overwritten, so bump the version for each upload.
 
 For a local package check:

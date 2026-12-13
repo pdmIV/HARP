@@ -1,7 +1,9 @@
 import contextlib
+import ast
 import io
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -17,6 +19,19 @@ from scripts import install_dependencies
 
 
 class PackagingTests(unittest.TestCase):
+    def test_distribution_lists_every_runtime_module_except_retired_adapter(self):
+        manifest = Path("pyproject.toml").read_text(encoding="utf-8")
+        modules = set(ast.literal_eval(re.search(r"py-modules = (\[[\s\S]*?\])", manifest).group(1)))
+        source = {path.stem for path in Path.cwd().glob("harp*.py")}
+        self.assertEqual(modules, source)
+        self.assertFalse(Path("harp_mcp.py").exists())
+        self.assertEqual(set(harp.MODEL_PROVIDERS), {"zai", "nvidia_nim", "openai"})
+
+    def test_retired_mcp_command_is_unavailable(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+            harp_cli.main(["mcp"])
+        self.assertEqual(stopped.exception.code, 2)
+
     def test_checkout_preserves_existing_data_and_resources(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(harp_paths.data_dir(), harp_paths.SOURCE)

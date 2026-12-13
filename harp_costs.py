@@ -87,8 +87,7 @@ def cost_summary(session: dict, current_config: dict, *, _replay: ReplayCosts | 
         candidates = [current_config.get(key, {}) for key in (role, "local" if role == "oracle" else "oracle")]
         match = next((candidate for candidate in candidates if original.get("model")
                       and candidate.get("model") == original.get("model")
-                      and candidate.get("provider", "unsloth" if role == "local" else "codex")
-                      == original.get("provider", "unsloth" if role == "local" else "codex")), None)
+                      and candidate.get("provider", "") == original.get("provider", "")), None)
         basis = "session_prices"
         if match and any(match.get(field) is not None for field in PRICE_FIELDS):
             rates = {field: match.get(field) for field in PRICE_FIELDS}

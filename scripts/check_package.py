@@ -25,10 +25,13 @@ def check_contents(dist):
         for name in names:
             parts = Path(name).parts
             if (any(part in {"runs", ".secrets", ".settings_backups", ".git", ".codex"} for part in parts)
-                    or Path(name).name in {"harp.json", ".control_center.json", ".gui_heartbeat"}
+                    or Path(name).name in {"harp.json", ".control_center.json", ".gui_heartbeat", "AGENTS.md"}
                     or name.endswith(".key")):
                 raise RuntimeError("Private runtime data included in distribution: " + name)
-    required = ["harp.py", "harp_cli.py", "harp_resources.py", "scripts/install_dependencies.py",
+            if Path(name).name == "harp_mcp.py":
+                raise RuntimeError("Retired external MCP adapter included in distribution: " + name)
+    required = ["harp.py", "harp_cli.py", "harp_callbacks.py", "harp_impacket.py",
+                "harp_proxy_only.py", "harp_vpn.py", "harp_resources.py", "scripts/install_dependencies.py",
                 "scripts/install-dependencies.sh", "harp_data/web/index.html",
                 "harp_data/web/app.js", "harp_data/web/app.css", "harp_data/web/favicon.svg",
                 "harp_data/web/fonts/Chomsky.woff2", "harp_data/web/fonts/LICENSE.txt",
@@ -63,8 +66,13 @@ def main():
         env.pop("PYTHONPATH", None)
 
         def run(args, **kwargs):
-            return subprocess.run([str(arg) for arg in args], cwd=root, env=env,
-                                  text=True, capture_output=True, check=True, timeout=90, **kwargs)
+            completed = subprocess.run([str(arg) for arg in args], cwd=root, env=env,
+                                       text=True, capture_output=True, timeout=90, **kwargs)
+            if completed.returncode:
+                raise RuntimeError(f"Packaged command failed ({completed.returncode}): "
+                                   + " ".join(str(arg) for arg in args)
+                                   + "\n" + completed.stdout + "\n" + completed.stderr)
+            return completed
 
         run([python, "-m", "pip", "install", "--no-deps", wheel])
         run([python, "-m", "pip", "check"])
@@ -74,9 +82,11 @@ def main():
         run([python, "-c", "from scripts import install_dependencies as i; "
              "assert i.SCRIPT.is_file(); "
              "i.plan(i.parser().parse_args(['--runtime','wsl','--distro','synthetic','--user','labuser','--check']))"])
-        reply = run([command, "mcp"], input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                                                       "params": {}}) + "\n")
-        assert json.loads(reply.stdout)["result"]["serverInfo"]["name"] == "harp"
+        help_text = run([command, "--help"]).stdout
+        assert "mcp" not in help_text.lower()
+        retired = subprocess.run([str(command), "mcp"], cwd=root, env=env,
+                                 text=True, capture_output=True, timeout=15)
+        assert retired.returncode != 0 and "mcp" not in retired.stdout.lower()
         # Serve static files through the installed handler, without requiring sockets.
         run([python, "-c", "import io, harp_web; "
              "handler = object.__new__(harp_web.HARPRequestHandler); "
@@ -103,6 +113,19 @@ def main():
                     request = urllib.request.Request(url + path, headers={"X-HARP-Token": record["token"]})
                     with urllib.request.urlopen(request, timeout=10) as response:
                         assert response.status == 200 and response.read(), path
+                if not args.skip_http:
+                    # /api/state starts a background Kali dependency check. Let its
+                    # child process exit before Windows removes this temporary venv.
+                    deadline = time.monotonic() + 30
+                    while True:
+                        request = urllib.request.Request(url + "/api/state", headers={"X-HARP-Token": record["token"]})
+                        with urllib.request.urlopen(request, timeout=10) as response:
+                            dependency = json.load(response)["dependencies"]
+                        if not dependency.get("checking"):
+                            break
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError("Packaged dashboard dependency check did not finish")
+                        time.sleep(0.2)
                 # No configuration or sessions should appear in site-packages.
                 run([python, "-c", "import harp_paths; "
                      "assert harp_paths.data_dir() != harp_paths.assets_dir(); "
@@ -110,7 +133,7 @@ def main():
             finally:
                 process.terminate()
                 process.wait(timeout=10)
-    print("Installed wheel: CLI, MCP, dashboard assets and data isolation passed.")
+    print("Installed wheel: CLI, dashboard assets, provider scope and data isolation passed.")
     if args.skip_http:
         print("HTTP requests explicitly skipped; dashboard startup and direct static serving checked.")
 

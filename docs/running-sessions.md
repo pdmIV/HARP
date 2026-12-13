@@ -61,7 +61,7 @@ See [image evidence](image-evidence.md) for PNG and JPEG previews, capture limit
 
 ### Command line
 
-The command center handles pending root approvals. When issuing an MCP root request, the existing exact-command approval rules also apply.
+The command center handles pending root approvals through exact-command review.
 
 ```powershell
 python harp.py start --mode hybrid
@@ -89,9 +89,9 @@ When the VPN runs in Kali WSL, HARP detects the `tun0` IPv4 address at session s
 
 ## Recovery after a host interruption
 
-For sessions started in the command center or through HARP's MCP server, HARP records which process owns the run and updates a heartbeat while that process is alive. After a computer crash, forced shutdown, or controller crash, start HARP again. It detects owned sessions whose heartbeat stopped, marks them **finished** with `termination_reason: host_interrupted`, and retains their recorded commands, artifacts, and logs. The recorded duration ends at the last heartbeat, so offline time is not counted as assessment time. A verified success remains recorded; HARP does not infer success from unfinished work.
+For sessions started in the command center, HARP records which process owns the run and updates a heartbeat while that process is alive. After a computer crash, forced shutdown, or controller crash, start HARP again. It detects owned sessions whose heartbeat stopped, marks them **finished** with `termination_reason: host_interrupted`, and retains their recorded commands, artifacts, and logs. The recorded duration ends at the last heartbeat, so offline time is not counted as assessment time. A verified success remains recorded; HARP does not infer success from unfinished work.
 
-Recovery requests a stop and cleans up a managed Whippet process if one is recorded. Kali WSL and native Kali workspaces remain on disk. Cleanup failures are saved as `cleanup_error` in the session and do not erase evidence. A live owner process is left alone even if its heartbeat is momentarily late. A hard crash cannot run cleanup at the instant it occurs; recovery takes place on the next command-center or MCP-server launch. Sessions created before ownership tracking or through standalone CLI commands are not automatically finalized, because those commands intentionally return while the session remains active.
+Recovery requests a stop and cleans up a managed Whippet process if one is recorded. Kali WSL and native Kali workspaces remain on disk. Cleanup failures are saved as `cleanup_error` in the session and do not erase evidence. A live owner process is left alone even if its heartbeat is momentarily late. A hard crash cannot run cleanup at the instant it occurs; recovery takes place on the next command-center launch. Sessions created before ownership tracking or through standalone CLI commands are not automatically finalized, because those commands intentionally return while the session remains active.
 
 ## Recorded Sessions Picker
 

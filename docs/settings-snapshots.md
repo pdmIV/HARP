@@ -11,7 +11,7 @@ Save any changes in the model, oracle, and configuration tabs first, then click 
 
 Export uses the configuration saved on the server plus the interface preferences currently selected in your browser. Unsaved form edits are not included. Save tab changes before exporting. Commands, delegated task drafts, search/filter text, the current tab, selected session, and replay position are transient views rather than saved application settings.
 
-API keys are excluded by default. Select **Include saved API keys in the backup** to include imported keys from `.secrets`. Such backups contain readable credentials. Protect the downloaded file and any recovery copies. Environment-variable values, the dashboard access token, sessions, artifacts, logs, model weights, installed tools, VPN routes, and Codex/MCP approval policies are not included.
+API keys are excluded by default. Select **Include saved API keys in the backup** to include imported keys from `.secrets`. Such backups contain readable credentials. Protect the downloaded file and any recovery copies. Environment-variable values, the dashboard access token, sessions, artifacts, logs, installed tools, and VPN routes are not included.
 
 ## Restore
 

@@ -1138,7 +1138,9 @@
     $("unlimitedBudgetRow").classList.toggle("hidden", !canResumeOracle);
     if (budgetSessionId !== selected.id) { $("unlimitedBudgetInput").checked = selected.oracle_unlimited_budget === true; budgetSessionId = selected.id; }
     $("oracleIdentity").textContent = sum.mode === "local-only" ? "Oracle disabled in Proxy-only mode" :
-      selected.oracle_provider === "codex" ? "Oracle / Codex" : `Oracle / ${selected.oracle_provider} / ${selected.oracle_model}`;
+      selected.oracle_provider && selected.oracle_model
+        ? `Oracle / ${selected.oracle_provider} / ${selected.oracle_model}`
+        : "Oracle plan";
     $("proxyIdentity").textContent = ["oracle-only", "frontier-only"].includes(sum.mode)
       ? "Proxy disabled in Oracle-only mode" : `Proxy / ${selected.proxy_provider} / ${selected.proxy_model}`;
     $("oraclePlan").textContent = sum.mode === "local-only" ? "The proxy follows the session objective directly." :

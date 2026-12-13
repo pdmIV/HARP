@@ -12,7 +12,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import harp
-import harp_mcp
 import harp_secret
 import harp_web
 import harp_artifacts
@@ -1399,21 +1398,6 @@ class HarpTests(unittest.TestCase):
         self.assertEqual([item["command"] for item in anchored["recent_terminal_results"]], ["check 4"])
         self.assertEqual(anchored["new_terminal_observations"], 0)
 
-    def test_mcp_lists_root_tool(self):
-        answer = harp_mcp.response({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-        names = {tool["name"] for tool in answer["result"]["tools"]}
-        self.assertIn("terminal_root", names)
-        self.assertIn("launch_control_center", names)
-        self.assertIn("wait_for_session", names)
-
-    def test_control_center_reopens_without_exposing_its_token(self):
-        with patch.object(harp_mcp, "_control_record", return_value={"port": 8765, "token": "private-token"}), \
-             patch.object(harp_mcp.webbrowser, "open", return_value=True) as browser:
-            result = json.loads(harp_mcp.launch_control_center())
-        self.assertEqual(result["url"], "http://127.0.0.1:8765/")
-        self.assertNotIn("private-token", json.dumps(result))
-        browser.assert_called_once_with("http://127.0.0.1:8765/#token=private-token")
-
     def test_web_config_can_save_model_before_target(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             config_path = Path(temp) / "harp.json"
@@ -1501,17 +1485,6 @@ class HarpTests(unittest.TestCase):
             self.assertEqual(saved["last_delegate_stop"], "step_budget")
             events = [json.loads(line) for line in (path / "events.jsonl").read_text().splitlines()]
             self.assertEqual(sum(event["type"] == "local_command_rejected" for event in events), 1)
-
-    def test_codex_picks_up_gui_started_hybrid_session(self):
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
-            runs = Path(temp) / "runs"
-            path = runs / "20261103-120000-abcdef"
-            path.mkdir(parents=True)
-            self.make_session(path)
-            with patch.object(harp_mcp, "RUNS", runs):
-                result = harp_mcp.wait_for_session("2020-01-01T00:00:00+00:00", 1)
-            self.assertIn(str(path.resolve()), result)
-            self.assertIn("Hybrid session ready", result)
 
     def test_vpn_mode_requires_exact_target_ip(self):
         config = json.loads(Path("harp.htb.example.json").read_text())
@@ -2078,49 +2051,6 @@ class HarpTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 harp_artifacts.capture_document_file(path, {"status": "active", "workspace": terminal.workspace},
                                                      terminal.workspace + "/../etc/passwd", "Invalid")
-
-    def test_oracle_root_waits_for_exact_gui_approval(self):
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
-            root = Path(temp)
-            runs = root / "runs"
-            path = runs / "test-session"
-            path.mkdir(parents=True)
-            (path / "session.json").write_text("{}", encoding="utf-8")
-            heartbeat = root / ".gui_heartbeat"
-            heartbeat.touch()
-            executed = []
-            result = []
-            with patch.object(harp_mcp, "RUNS", runs), \
-                 patch.object(harp_mcp, "GUI_HEARTBEAT", heartbeat), \
-                 patch.object(harp, "root_exec", side_effect=lambda p, c: executed.append((p, c))):
-                thread = threading.Thread(target=lambda: result.append(harp_mcp.terminal_root(str(path), "id")))
-                thread.start()
-                requests = []
-                for _ in range(100):
-                    requests = list((path / "approvals").glob("*.request.json"))
-                    if requests:
-                        break
-                    time.sleep(0.01)
-                self.assertEqual(len(requests), 1)
-                request = json.loads(requests[0].read_text(encoding="utf-8"))
-                decision = requests[0].with_name(requests[0].name.replace(".request.json", ".decision.json"))
-                decision.write_text(json.dumps({"id": request["id"], "command": "id", "approved": True}), encoding="utf-8")
-                thread.join(timeout=3)
-            self.assertFalse(thread.is_alive())
-            self.assertEqual(executed, [(path, "id")])
-            self.assertEqual(len(result), 1)
-
-    def test_oracle_plan_is_published_to_event_log(self):
-        with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
-            runs = Path(temp) / "runs"
-            path = runs / "session"
-            path.mkdir(parents=True)
-            (path / "session.json").write_text("{}", encoding="utf-8")
-            with patch.object(harp_mcp, "RUNS", runs):
-                harp_mcp.record_oracle_plan(str(path), "Inspect HTTP evidence, then delegate service review.")
-            event = json.loads((path / "events.jsonl").read_text(encoding="utf-8"))
-            self.assertEqual(event["type"], "oracle_plan")
-            self.assertIn("delegate", event["plan"])
 
     def test_web_root_denial_clears_pending_without_tactical_help(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:

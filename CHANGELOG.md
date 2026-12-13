@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.0a1 - 2026-12-13
 
-### Scope and release plan
+### Product scope
 
-- Target 0.7.0 for the compatible changes below. The last recorded release is 0.6.0.
-- Limit model provider support to the Z.AI, NVIDIA NIM, and OpenAI APIs. Deprecate external MCP access and withdraw the Codex operator guide from the documentation index. The adapter is still present in this revision.
-- Treat removal of the external interface as a breaking change under the [versioning policy](docs/versioning.md). Keep the session archive format independent of the application version.
+- Support exactly the Z.AI, NVIDIA NIM, and OpenAI model APIs. Remove the external MCP adapter and launcher command, Codex application messaging, and active Unsloth configuration. Codex remains a development aid only.
+- Mark this interface break as a major-version research-alpha prerelease under the [versioning policy](docs/versioning.md). Keep historical recordings, research results, academic disclosure, and portable session ZIP format 1 readable.
+- Update distribution contents and package smoke tests to reject the retired adapter and exercise the supported application paths.
 
 ### Dashboard and session history
 

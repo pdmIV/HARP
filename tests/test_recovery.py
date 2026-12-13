@@ -1,6 +1,5 @@
 """Crash recovery uses synthetic sessions and never starts a Kali runtime."""
 import json
-import io
 import os
 from pathlib import Path
 import tempfile
@@ -8,28 +7,10 @@ import unittest
 from unittest.mock import patch
 
 import harp
-import harp_mcp
 import harp_web
 
 
 class RecoveryTests(unittest.TestCase):
-    def test_mcp_headless_start_records_owner(self):
-        with patch.object(harp_mcp, "_session_owner", return_value="a" * 32), \
-             patch.object(harp, "load_config", return_value={}), \
-             patch.object(harp, "start_session", return_value=Path("synthetic")) as start:
-            harp_mcp.start_session()
-        self.assertEqual(start.call_args.kwargs["owner_id"], "a" * 32)
-
-    def test_mcp_startup_recovery_keeps_protocol_output_clean(self):
-        request = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n'
-        output = io.StringIO()
-        with patch.object(harp_mcp.sys, "stdin", io.StringIO(request)), \
-             patch.object(harp_mcp.sys, "stdout", output), \
-             patch.object(harp_web, "recover_interrupted_sessions", return_value=0) as recover:
-            harp_mcp.main()
-        recover.assert_called_once()
-        self.assertEqual(json.loads(output.getvalue())["result"]["serverInfo"]["name"], "harp")
-
     def test_stale_owner_recovers_but_live_owner_is_left_alone(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as temp:
             root = Path(temp)

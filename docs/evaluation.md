@@ -78,7 +78,7 @@ Compared with the initial run, the latest run used 50.0% fewer proxy steps, 56.6
 
 - The Cicada and Forest results describe individual runs. They do not establish a success rate across Windows environments.
 - WSL and native Kali do not report memory samples. A `null` value for `sampled_peak_kali_memory_mib` means no measurement was available. Older recordings can still show a peak if they include samples.
-- For legacy MCP sessions, root command approval depends on the Codex MCP tool policy loading in the Codex session. Inspect the approval prompt before using it. HARP's CLI refuses root commands.
+- Older MCP-driven recordings used a separate Codex approval policy. Those historical approvals are not reproduced by the current application; new root requests use the command center's exact-command review.
 - Obsidian integration is Markdown export plus bounded keyword retrieval. A full retrieval study and automatic vault synchronization are future experiments.
 - Historical sessions may lack token counts or local GPU power measurements. Treat missing values as unknown.
 
