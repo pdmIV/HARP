@@ -914,7 +914,7 @@ def _request_once(run_dir, action, *, refinement_of=None):
             raise ValueError("Experimental oracle web search is disabled for this session")
         if session.get("status") != "active" or session.get("mode") == "local-only" or any(
                 (run_dir / name).exists() for name in (".stop_session", ".stop_local")):
-            raise ValueError("Oracle research requires an active Hybrid or frontier-only session")
+            raise ValueError("Oracle research requires an active Hybrid or oracle-only session")
         if not isinstance(action, dict) or not (
                 {"query", "reason"} <= set(action) <= {"query", "reason", "kind", "year_scope"} or
                 {"product", "feature", "reason", "kind"} <= set(action) <=

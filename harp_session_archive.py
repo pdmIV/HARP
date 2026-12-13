@@ -100,7 +100,7 @@ def import_session(archive_path: Path, runs_dir: Path) -> Path:
         session = json.loads(archive.read("session/session.json"))
         if (not isinstance(session, dict) or session.get("status") != "finished"
                 or not isinstance(session.get("target"), str) or not session["target"]
-                or session.get("mode") not in (None, "hybrid", "local-only", "frontier-only")
+                or session.get("mode") not in (None, "hybrid", "local-only", "oracle-only", "frontier-only")
                 or not isinstance(session.get("config"), dict)
                 or not isinstance(session.get("config", {}).get("local"), dict)
                 or not isinstance(session.get("config", {}).get("max_steps"), int)

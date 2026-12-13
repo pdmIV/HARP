@@ -24,7 +24,7 @@ def ui_settings(value):
     result = {**UI_DEFAULTS, **value}
     if result["api_key_provider"] == "unsloth":
         result["api_key_provider"] = UI_DEFAULTS["api_key_provider"]
-    for name, choices in {"theme": ("light", "dark", "amoled"), "mode": ("hybrid", "local-only", "frontier-only"),
+    for name, choices in {"theme": ("light", "dark", "amoled"), "mode": ("hybrid", "local-only", "oracle-only", "frontier-only"),
                           "replay_speed": ("1", "2", "4", "8", "16", "32"), "api_key_provider": tuple(KEY_FILES),
                           "animation_mode": ("on", "system", "off")}.items():
         if result[name] not in choices:

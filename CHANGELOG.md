@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve literal plaintext password candidates recovered from PowerShell `ConvertTo-SecureString -AsPlainText` output as evidence-backed credential artifacts. In Oracle only, derive a one-attempt credential test from that exact observation when the oracle proposes one literal login check, avoiding a repeated missing-`credential_test` rejection. Accept optional evidence-backed artifact proposals from the oracle.
+- Move **Resume oracle** beside the session start/stop button and show it only for a stopped, active hosted oracle with no pending approval. Remove the manual delegation card and its dashboard API action; keep model-directed delegation inside HARP.
+- Start Proxy only runs automatically after reconnaissance without requiring an oracle key. Continue across productive delegation limits, stop at real blockers or no progress, resume after approved root commands, and distinguish proxy-only progress and usage in the dashboard.
+- Rename Frontier only to Oracle only. Start the hosted oracle after reconnaissance in that mode, let it run direct logged Kali commands without proxy delegation, and support its research, local PoC lookup, exact root approval, resume, legacy recordings, and oracle usage display.
 - Resolve local Exploit-DB source files from SearchSploit JSON results and accept numeric EDB IDs. Strengthen oracle privilege escalation planning around writable PATH directories, actual privileged command resolution, login triggers, and backported fixes.
 - Let hosted oracles query the selected Kali runtime's local SearchSploit catalogue by CVE or product/mechanism, then read a bounded PoC source page by Exploit-DB ID before building a target check. Retain results in the session and keep lookups separate from public research and execution budgets.
 - Move session selection and deletion to **Recorded Sessions Picker** in the top bar. Show flag counts and pending alerts in the picker. Move model usage, pricing, and Hybrid comparisons to **Cache and cost**.

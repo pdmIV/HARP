@@ -341,7 +341,7 @@ TOOLS = {
     "wait_for_session": (wait_for_session, "Wait for a new Hybrid session started in the web command center and return its state after startup reconnaissance.",
                          {"after": {"type": "string"}, "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1200, "default": 1200}}, ["after"]),
     "start_session": (start_session, "Start Kali and reuse matching reconnaissance or scan in a selected experiment mode.",
-                      {"mode": {"type": "string", "enum": ["local-only", "frontier-only", "hybrid"], "default": "hybrid"},
+                      {"mode": {"type": "string", "enum": ["local-only", "oracle-only", "frontier-only", "hybrid"], "default": "hybrid"},
                        "fresh_recon": {"type": "boolean", "default": False}}, []),
     "inspect_session": (inspect_session, "Read recon, recent observations, progress, and metrics.",
                         {"session": {"type": "string"}}, ["session"]),

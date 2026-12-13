@@ -100,9 +100,11 @@
             <div class="eyebrow"><span class="eyebrow-line"></span> OPERATIONS / LIVE</div>
             <h1 class="hero-wordmark"><span>Harp</span><small id="appVersion">v—</small></h1>
             <div class="hero-actions">
-              <select id="modeSelect" aria-label="Experiment mode"><option value="hybrid">Hybrid</option><option value="local-only">Proxy only</option><option value="frontier-only">Frontier only</option></select>
+              <select id="modeSelect" aria-label="Experiment mode"><option value="hybrid">Hybrid</option><option value="local-only">Proxy only</option><option value="oracle-only">Oracle only</option></select>
               <button id="startSession" class="button primary"><span>＋</span> Start session</button>
+              <button id="resumeOracle" class="button secondary hidden">Resume oracle</button>
             </div>
+            <label id="unlimitedBudgetRow" class="field checkbox-field hidden"><input id="unlimitedBudgetInput" type="checkbox"> Resume without the oracle cycle limit</label>
             <label class="field checkbox-field"><input id="freshRecon" type="checkbox"> Refresh reconnaissance instead of using saved results</label>
           </div>
           <div class="hero-graphic" aria-hidden="true">
@@ -117,8 +119,8 @@
         <div class="metrics">
           <div class="metric-card"><div class="metric-label">ELAPSED TIME</div><strong id="metricElapsed">—</strong><small>Since session start</small></div>
           <div class="metric-card"><div class="metric-label">TOOL CALLS</div><strong id="metricTools">—</strong><small>Terminal commands</small></div>
-          <div class="metric-card"><div class="metric-label">MODEL CALLS</div><strong id="metricModel">—</strong><small>Proxy model</small></div>
-          <div class="metric-card"><div class="metric-label">TOKENS</div><strong id="metricTokens">—</strong><small>Proxy input + output</small></div>
+          <div class="metric-card"><div class="metric-label">MODEL CALLS</div><strong id="metricModel">—</strong><small id="metricModelCaption">Proxy model</small></div>
+          <div class="metric-card"><div class="metric-label">TOKENS</div><strong id="metricTokens">—</strong><small id="metricTokensCaption">Proxy input + output</small></div>
           <div class="metric-card"><div class="metric-label">FLAGS</div><strong id="metricFlags">0 / 2</strong><small>User + root</small></div>
           <div class="metric-card"><div class="metric-label">OUTCOME</div><strong id="metricOutcome">—</strong><small id="metricOutcomeNote">Awaiting evidence</small></div>
         </div>
@@ -139,7 +141,6 @@
           <div class="right-stack">
             <div id="approvalCard" class="card approval-card hidden"><div class="card-head"><div><span class="kicker alert-kicker">ACTION REQUIRED</span><h3 id="approvalTitle">Command review</h3></div><span class="alert-dot"></span></div><p id="approvalDescription" class="muted-text"></p><pre id="approvalCommand" class="command-preview"></pre><div class="button-row"><button id="denyRoot" class="button ghost">Deny</button><button id="approveRoot" class="button warning">Review & approve</button></div></div>
             <div class="card strategy-card"><div class="card-head"><div><span class="kicker">ORCHESTRATION</span><h3>Current strategy</h3></div><span class="mini-icon">✦</span></div><div class="strategy-block"><div class="avatar oracle-avatar">O</div><div><strong id="oracleIdentity">Oracle plan</strong><p id="oraclePlan">Codex will publish a plan after reviewing reconnaissance.</p></div></div><div class="strategy-block"><div class="avatar local-avatar">L</div><div><strong id="proxyIdentity">Proxy model</strong><p id="localAction">Awaiting a delegated objective.</p></div></div><div class="strategy-block"><div class="avatar recon-avatar">R</div><div><strong>Reconnaissance</strong><p id="reconSummary">No scan results yet.</p></div></div></div>
-            <div class="card controls-card"><div class="card-head"><div><span class="kicker">CONTROL</span><h3>Delegate a task</h3></div></div><label for="objectiveInput">Objective</label><textarea id="objectiveInput" rows="3" placeholder="Describe a narrow, verifiable task"></textarea><div class="control-footer"><label for="stepsInput">Up to <input id="stepsInput" type="number" min="1" value="20"> steps per plan</label><button id="delegateButton" class="button primary">Delegate to proxy model →</button></div><label class="field checkbox-field"><input id="unbridledInput" type="checkbox"> Unbridled: continue without step or repetition limits until stopped, done, or an approval is needed</label><button id="stopLocal" class="text-button">Stop after current step</button><label id="unlimitedBudgetRow" class="field checkbox-field hidden"><input id="unlimitedBudgetInput" type="checkbox"> Remove the oracle cycle limit when resuming; keep delegation review limits</label><button id="resumeOracle" class="button secondary hidden">Resume oracle</button></div>
             <div class="card outcome-card">
               <div class="card-head"><div><span class="kicker">OUTCOME</span><h3>Record the result</h3></div></div>
               <p class="muted-text">Both captured flags automatically timestamp success. You can also record independently verified evidence.</p>

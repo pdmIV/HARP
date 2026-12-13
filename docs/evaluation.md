@@ -6,8 +6,8 @@ Run the same target snapshot and objective under three modes:
 
 | Mode | Tactical controller | Tool access |
 | --- | --- | --- |
-| `frontier-only` | Operator | Direct terminal; local delegation disabled |
-| `local-only` | Selected proxy model | Delegation; direct nonroot terminal disabled |
+| `oracle-only` | Selected hosted oracle | Direct logged Kali commands; proxy delegation disabled |
+| `local-only` | Selected proxy model | Starts automatically after reconnaissance; logged proxy commands and approved root requests |
 | `hybrid` | Selected oracle delegates and reviews | Oracle and proxy terminal paths |
 
 The deterministic scan is identical in all modes. Record the provider, model ID, reasoning settings, and whether each run reused saved data. Hold the time limit, command limit, context budget, and starting target state constant across comparable runs. Repeat each target and mode, and record target OS, difficulty, and a predeclared success criterion. Verify success outside the model's self report, then call `mark_success` immediately with a short evidence description or a hash. `finish_session` stops the clock and closes managed helpers. The Kali installation and session workspace remain on disk. `mark_human_intervention` is for tactical hints only; approving a root command does not trigger it.

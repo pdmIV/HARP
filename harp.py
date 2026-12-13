@@ -104,6 +104,14 @@ Encode newlines, quotes and backslashes correctly inside the JSON command string
 def system_prompt(session: dict) -> str:
     prompt = SYSTEM + "\n" + harp_whippet.SMB_TOOL_GUIDANCE + "\n" + harp_strategy.WORKER_GUIDANCE
     session_config = session.get("config", {})
+    proxy_only = session.get("mode") == "local-only"
+    if proxy_only:
+        prompt += ("\nPROXY ONLY: You own the full session objective; there is no oracle or later plan. "
+                   "Continue from retained reconnaissance and terminal evidence until both flags are "
+                   "verified or a genuine blocker is reached. Use done only after completing the "
+                   "objective; use needs_oracle only to report a specific blocker for operator review. "
+                   "Investigate unfamiliar mechanisms and correct tool or transport errors yourself "
+                   "through bounded checks. Never wait for an oracle to delegate another task. ")
     if session_config.get("htb_vpn_ip"):
         prompt += (f"\nThe configured HTB VPN callback IP is {session['config']['htb_vpn_ip']}; "
                    "use it as the advertised destination for reverse callbacks, not as a target. "
@@ -129,14 +137,14 @@ def system_prompt(session: dict) -> str:
             prompt += "Verify that the listener is reachable from the selected Kali runtime."
     elif session_config.get("network_policy") == "vpn_bridge":
         prompt += ("\nNo HTB VPN callback IP is configured. Do not guess a callback address "
-                   "from a WSL or LAN interface; request oracle help if one is needed.")
+                   "from a WSL or LAN interface; verify it before use or report the missing address.")
     prompt += ("\nPreserve relevant downloaded image evidence using a standalone JSON action "
                '{"capture_file":{"path":"absolute Kali workspace file","title":"evidence label"},"done":false}. '
                "The file must be inside this session's workspace. Omit command, artifact and all other actions; "
                "do not combine capture_file with a command or done=true. Capture first, finish on the next reply. "
                "Do not print binary or base64 to the terminal.")
     if supports_image_input(session.get("config", {}).get("local", {})):
-        prompt += ("\nWhen the oracle's objective asks you to read a relevant PNG/JPEG, return "
+        prompt += ("\nWhen the current objective requires reading a relevant PNG/JPEG, return "
                    '{"read_image":{"path":"absolute Kali workspace file","title":"evidence label"},"done":false}. '
                    "HARP preserves the file and supplies its actual pixels on your next request. "
                    "Read only images needed for the delegated objective. Transcribe exact visible text and describe "
@@ -149,7 +157,11 @@ def system_prompt(session: dict) -> str:
         prompt += "\nWhippet is disabled for this session. Use other installed tools for AD analysis; do not invoke Whippet or whippet_query."
     if harp_effort.enabled(session.get("config", {}).get("oracle", {})):
         prompt += harp_effort.PROXY_INSTRUCTION
-    if harp_research.enabled(session):
+    if proxy_only:
+        prompt += ("\nHosted oracle web research is unavailable in Proxy only mode. "
+                   "You may inspect local installed catalogues such as SearchSploit through the "
+                   "logged Kali terminal, with bounded queries and source verification.")
+    elif harp_research.enabled(session):
         prompt += ("\nPublic search belongs to the oracle. Use supplied research only as unverified external claims. "
                    "If a missing documentation fact blocks your objective, request oracle help with that specific gap. "
                    "Do not run search-engine queries through the terminal.")
@@ -350,7 +362,7 @@ def load_config(path: Path, *, mode: str | None = "hybrid") -> dict:
             and model.get("enable_thinking") and int(model.get("max_tokens", 700)) < 4096):
         raise ValueError("NIM proxy reasoning needs at least 4096 reply tokens")
     oracle = cfg.get("oracle", {})
-    oracle_provider = selected_provider(oracle, "Oracle", required=mode == "hybrid")
+    oracle_provider = selected_provider(oracle, "Oracle", required=mode in ("hybrid", "oracle-only", "frontier-only"))
     if not isinstance(oracle.get("web_search_enabled", False), bool):
         raise ValueError("Oracle web_search_enabled must be true or false")
     if not isinstance(oracle.get("adaptive_reasoning", False), bool):
@@ -1500,7 +1512,7 @@ def identity_ports_for_candidates(candidates: list[dict], limit: int = 64) -> li
 
 def start_session(cfg: dict, output_root: Path, mode: str = "hybrid", *, fresh_recon: bool = False,
                   owner_id: str | None = None) -> Path:
-    if mode not in ("local-only", "frontier-only", "hybrid"):
+    if mode not in ("local-only", "oracle-only", "frontier-only", "hybrid"):
         raise ValueError("Invalid experiment mode")
     output_root.mkdir(parents=True, exist_ok=True)
     run_dir = output_root / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
@@ -1879,12 +1891,14 @@ def direct_exec(run_dir: Path, command: str, *, quiet: bool = False) -> None:
     terminal.print_stdout = not quiet
     result = terminal.run(command, int(session["config"]["command_timeout_seconds"]))
     result["resource_sample"] = terminal.stats()
-    session["oracle_actions"] += 1
+    if session.get("mode") != "local-only":
+        session["oracle_actions"] += 1
     session.pop("oracle_help_request", None)
     session["observations"].append({"origin": "oracle", **result})
     record_terminal_evidence(run_dir, session, result)
     append_event(run_dir, {"type": "oracle_terminal", "result": result})
     harp_artifacts.capture_flags_from_result(run_dir, result)
+    harp_artifacts.capture_observed_credentials(run_dir, result)
     append_note(run_dir, "Codex terminal: " + command[:80], result["output"][:8000])
     save_session(run_dir, session)
     harp_artifacts.maybe_mark_flag_success(run_dir)
@@ -1912,11 +1926,13 @@ def root_exec(run_dir: Path, command: str, *, quiet: bool = False) -> None:
     session["root_approvals"] = session.get("root_approvals", 0) + 1
     if command == session.get("pending_root_command"):
         session["pending_root_command"] = None
-    session["oracle_actions"] += 1
+    if session.get("mode") != "local-only":
+        session["oracle_actions"] += 1
     session["observations"].append({"origin": "approved_root", **result})
     record_terminal_evidence(run_dir, session, result)
     append_event(run_dir, {"type": "approved_root_terminal", "result": result})
     harp_artifacts.capture_flags_from_result(run_dir, result)
+    harp_artifacts.capture_observed_credentials(run_dir, result)
     append_note(run_dir, "Approved root terminal: " + command[:80], result["output"][:8000])
     save_session(run_dir, session)
     harp_artifacts.maybe_mark_flag_success(run_dir)
@@ -1927,8 +1943,8 @@ def root_exec(run_dir: Path, command: str, *, quiet: bool = False) -> None:
 def delegate(run_dir: Path, objective: str, budget: int | None = None, *, quiet: bool = False,
              unbridled: bool = False, unlimited_budget: bool = False) -> None:
     session = load_session(run_dir)
-    if session.get("mode", "hybrid") == "frontier-only":
-        raise RuntimeError("Proxy delegation is disabled in frontier-only mode")
+    if session.get("mode", "hybrid") in ("oracle-only", "frontier-only"):
+        raise RuntimeError("Proxy delegation is disabled in oracle-only mode")
     terminal = terminal_for(session)
     terminal.event_dir = run_dir
     terminal.print_stdout = not quiet
@@ -1945,7 +1961,8 @@ def delegate(run_dir: Path, objective: str, budget: int | None = None, *, quiet:
         raise RuntimeError("The loaded model context is too small for the configured output reserve")
     session["model_context_tokens"] = context_window
     session["context_budget_tokens"] = prompt_budget
-    session["oracle_actions"] += 1
+    if session.get("mode") != "local-only":
+        session["oracle_actions"] += 1
     session.pop("oracle_help_request", None)
     starting_model_calls = len(session["local_calls"])
     session.pop("local_conclusion", None)
@@ -2024,7 +2041,7 @@ def delegate(run_dir: Path, objective: str, budget: int | None = None, *, quiet:
                 "execution_shell": "sh; use shell:bash explicitly for Bash syntax",
                 "command_timeout_seconds": cfg["command_timeout_seconds"],
             }
-            if harp_research.enabled(session):
+            if session.get("mode") != "local-only" and harp_research.enabled(session):
                 context["unverified_research"] = harp_research.context(run_dir, session, limit=3000)
             action_model = ({**cfg["local"], "enable_thinking": False, "temperature": 0.2}
                             if structured_mode else cfg["local"])
@@ -2170,8 +2187,11 @@ def delegate(run_dir: Path, objective: str, budget: int | None = None, *, quiet:
                 session["memory_notes"].append(note.strip()[:500])
                 append_note(run_dir, f"Proxy memory at step {step}", note.strip()[:500])
             if action.get("needs_oracle") is True:
-                stop_reason = "oracle_requested"
-                session["oracle_help_request"] = str(action.get("thought", ""))[:2000]
+                stop_reason = "proxy_blocked" if session.get("mode") == "local-only" else "oracle_requested"
+                if session.get("mode") == "local-only":
+                    session["proxy_blocker"] = str(action.get("thought", ""))[:2000]
+                else:
+                    session["oracle_help_request"] = str(action.get("thought", ""))[:2000]
                 break
             if action.get("done") is True:
                 stop_reason = "local_done"
@@ -2344,6 +2364,7 @@ def delegate(run_dir: Path, objective: str, budget: int | None = None, *, quiet:
             validation_feedback = harp_strategy.execution_feedback(result) or ""
             append_event(run_dir, {"type": "local_terminal", "step": step, "result": result})
             harp_artifacts.capture_flags_from_result(run_dir, result)
+            harp_artifacts.capture_observed_credentials(run_dir, result)
             if isinstance(action.get("artifact"), dict):
                 if harp_artifacts.capture_model_artifact(run_dir, session, action["artifact"]) is None:
                     append_event(run_dir, {"type": "artifact_rejected", "step": step,
@@ -2551,7 +2572,7 @@ def main(argv=None) -> None:
         p.add_argument("--config", type=Path, default=harp_paths.data_dir() / "harp.json")
         if name == "start":
             p.add_argument("--output", type=Path, default=harp_paths.data_dir() / "runs")
-            p.add_argument("--mode", choices=["local-only", "frontier-only", "hybrid"], default="hybrid")
+            p.add_argument("--mode", choices=["local-only", "oracle-only", "frontier-only", "hybrid"], default="hybrid")
             p.add_argument("--fresh-recon", action="store_true", help="Ignore saved reconnaissance and scan again")
     for name in ("inspect", "exec", "root-exec", "delegate", "mark-human", "mark-success", "record-oracle-usage", "finish"):
         p = sub.add_parser(name)

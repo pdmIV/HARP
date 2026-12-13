@@ -31,6 +31,7 @@ import harp
 import harp_artifacts
 import harp_secret
 import harp_nim
+import harp_proxy_only
 import harp_openai
 import harp_zai
 import harp_replay
@@ -403,6 +404,7 @@ class HARPWebState:
                 "oracle_unlimited_budget": state["config"].get("oracle", {}).get("unlimited_budget") is True,
                 "proxy_provider": state["config"]["local"].get("provider", "unsloth"),
                 "proxy_model": state["config"]["local"].get("model", ""),
+                "proxy_only_auto": state.get("proxy_only_auto", False),
                 "objective": state["config"].get("objective", ""),
                 "recon": state.get("recon", []), "http_probes": state.get("http_probes", []),
                 "smb_probes": state.get("smb_probes", []),
@@ -430,16 +432,39 @@ class HARPWebState:
         if pending["source"] == "local":
             if not approved:
                 state["pending_root_command"] = None
+                if state.get("mode") == "local-only" and state.get("proxy_only_auto") is True:
+                    state["proxy_only_auto"] = False
+                    harp.append_event(path, {"type": "proxy_only_stopped", "reason": "root_approval_denied"})
                 harp.append_event(path, {"type": "root_approval_denied", "source": "local"})
                 harp.save_session(path, state)
                 return None
             def run_approved_root():
-                harp.root_exec(path, command, quiet=True)
+                try:
+                    harp.root_exec(path, command, quiet=True)
+                except Exception:
+                    failed = harp.load_session(path)
+                    if failed.get("mode") == "local-only" and failed.get("proxy_only_auto") is True:
+                        failed["proxy_only_auto"] = False
+                        harp.save_session(path, failed)
+                        harp.append_event(path, {"type": "proxy_only_stopped", "reason": "root_command_failed"})
+                    raise
                 current = harp.load_session(path)
+                if current.get("mode") in ("oracle-only", "frontier-only") and current.get("assessment_history"):
+                    harp_evidence.finish_check(current, current["assessment_history"][-1])
+                    harp.save_session(path, current)
                 oracle = current.get("config", {}).get("oracle", {})
                 if (current.get("status") != "active" or current.get("pending_root_command") or
-                        (path / ".stop_session").exists() or (path / ".stop_local").exists() or
-                        current.get("mode") != "hybrid" or
+                        (path / ".stop_session").exists() or (path / ".stop_local").exists()):
+                    if current.get("mode") == "local-only" and current.get("proxy_only_auto") is True:
+                        current["proxy_only_auto"] = False
+                        harp.save_session(path, current)
+                    return
+                if current.get("mode") == "local-only":
+                    if current.get("proxy_only_auto") is True:
+                        harp.append_event(path, {"type": "proxy_only_resumed", "reason": "approved_root_command"})
+                        harp_proxy_only.run(path)
+                    return
+                if (current.get("mode") not in ("hybrid", "oracle-only", "frontier-only") or
                         oracle.get("provider") not in ("nvidia_nim", "openai", "zai") or
                         latest_activity(path)["oracle_stopped"] != "root_requested"):
                     return
@@ -740,7 +765,7 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/sessions/start":
                 mode = body.get("mode", "hybrid")
-                if mode not in ("hybrid", "local-only", "frontier-only"):
+                if mode not in ("hybrid", "local-only", "oracle-only", "frontier-only"):
                     raise ValueError("Invalid experiment mode")
                 fresh_recon = body.get("fresh_recon", False)
                 if not isinstance(fresh_recon, bool):
@@ -751,9 +776,9 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                     if state.starting_session or any(item["status"] in ("active", "recon") for item in state.session_list()):
                         raise ValueError("A session is already starting or active")
                 cfg = harp.load_config(CONFIG, mode=mode)
-                if mode == "hybrid":
+                if mode in ("hybrid", "oracle-only", "frontier-only"):
                     harp.model_api_key(cfg["oracle"]["provider"])
-                if mode != "frontier-only":
+                if mode in ("hybrid", "local-only"):
                     harp.model_api_key(cfg["local"]["provider"])
                 with state.lock:
                     if state.starting_session or any(item["status"] in ("active", "recon") for item in state.session_list()):
@@ -766,7 +791,7 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                         effective_cfg = harp_vpn.session_config(cfg)
                         run_dir = harp.start_session(effective_cfg, RUNS, mode, fresh_recon=fresh_recon,
                                                      owner_id=state.owner_id)
-                        if mode == "hybrid":
+                        if mode in ("hybrid", "oracle-only", "frontier-only"):
                             def run_oracle():
                                 try:
                                     harp_nim.run(run_dir)
@@ -775,6 +800,10 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                                                                 "error": str(error)[:300]})
                                     raise
                             state.submit("hosted oracle", run_oracle, run_dir.name)
+                        elif mode == "local-only":
+                            def run_proxy():
+                                harp_proxy_only.run(run_dir)
+                            state.submit("proxy-only worker", run_proxy, run_dir.name)
                         return run_dir.name
                     finally:
                         with state.lock:
@@ -828,8 +857,10 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
             if session["status"] != "active":
                 raise ValueError("Session is not active")
             if action == "resume-oracle":
-                if session["mode"] != "hybrid" or session["config"].get("oracle", {}).get("provider") not in ("nvidia_nim", "openai", "zai"):
-                    raise ValueError("Only active Hybrid hosted sessions can resume the oracle")
+                if session["mode"] not in ("hybrid", "oracle-only", "frontier-only") or session["config"].get("oracle", {}).get("provider") not in ("nvidia_nim", "openai", "zai"):
+                    raise ValueError("Only active hosted-oracle sessions can resume the oracle")
+                if session.get("pending_root_command"):
+                    raise ValueError("Decide the pending root command before resuming the oracle")
                 if not latest_activity(run_dir)["oracle_stopped"]:
                     raise ValueError("The hosted oracle has not stopped")
                 unlimited_budget = body.get("unlimited_budget", session["config"]["oracle"].get("unlimited_budget", False))
@@ -878,25 +909,7 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                 job = state.submit("stop session", stop_job)
                 self._json(202, {"job": job})
                 return
-            if action == "delegate":
-                if session["mode"] == "frontier-only":
-                    raise ValueError("Proxy delegation is disabled in frontier-only mode")
-                objective = str(body.get("objective", "")).strip()
-                steps = int(body.get("steps", session["config"]["max_steps"]))
-                unbridled = body.get("unbridled") is True
-                if not objective or steps < 1 or (not unbridled and steps > int(session["config"]["max_steps"])):
-                    raise ValueError("Enter an objective and a positive step count within this session's delegation limit")
-                def delegate_job():
-                    if objective != session["config"].get("objective", ""):
-                        harp.mark_human_intervention(run_dir)
-                    harp.delegate(run_dir, objective, steps, quiet=True, unbridled=unbridled)
-                job = state.submit("delegate local", delegate_job, session_id)
-            elif action == "stop":
-                (run_dir / ".stop_local").touch()
-                harp.append_event(run_dir, {"type": "operator_stop_requested"})
-                self._json(200, {"message": "Proxy model will stop after its current step"})
-                return
-            elif action == "success":
+            if action == "success":
                 evidence = str(body.get("evidence", "")).strip()
                 if not evidence:
                     raise ValueError("Enter verified evidence")

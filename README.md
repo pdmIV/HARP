@@ -29,7 +29,7 @@ HARP's managed batch connection reuses one loaded graph across queries and start
 | Oracle          | OpenAI API, Z.AI API, or NVIDIA NIM |
 | Proxy model     | OpenAI API, Z.AI API, or NVIDIA NIM |
 | Kali runtime    | Kali WSL on Windows or native Kali Linux |
-| Experiment mode | Hybrid, proxy only, or frontier only                                 |
+| Experiment mode | Hybrid, proxy only, or oracle only |
 
 ## Getting started
 

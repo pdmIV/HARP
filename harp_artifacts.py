@@ -21,6 +21,9 @@ NETEXEC_OUTPUT = re.compile(r"^(?:WINRM|SMB|SSH|MSSQL)\s+\S+\s+\d+\s+\S+\s+([0-9
 # A structured secretsdump row provides credential type evidence, unlike a bare
 # 32-character hex string, which could also be a flag or unrelated digest.
 NTLM_ROW = re.compile(r"^([^:\r\n]+):([0-9]+):([0-9a-fA-F]{32}):([0-9a-fA-F]{32}):::\s*$", re.M)
+POWERSHELL_PLAINTEXT_PASSWORD = re.compile(
+    r"(?i)\$(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*"
+    r"ConvertTo-SecureString\s+(?P<quote>['\"])(?P<value>[^'\"\r\n]{2,256})(?P=quote)")
 
 
 def list_artifacts(run_dir: Path) -> list[dict]:
@@ -73,6 +76,33 @@ def register_artifact(run_dir: Path, *, kind: str, title: str, value: str,
     append_event(run_dir, {"type": "artifact_recorded", "id": record["id"],
                            "kind": kind, "title": title, "evidence_backed": bool(evidence_backed)})
     return record
+
+
+def powershell_password_candidates(result: dict) -> list[tuple[str, str]]:
+    """Extract only literal plaintext SecureString assignments from successful output."""
+    if result.get("exit_code") != 0:
+        return []
+    output = ANSI.sub("", str(result.get("output", "")))
+    candidates = []
+    for line in output.splitlines():
+        if "-asplaintext" not in line.lower() or "-force" not in line.lower():
+            continue
+        match = POWERSHELL_PLAINTEXT_PASSWORD.search(line)
+        if (match and re.search(r"pass|pwd|secret", match["name"], re.I) and
+                match["value"].lower() not in {"password", "changeme", "example", "placeholder"}):
+            candidates.append((match["value"], line.strip()))
+        if len(candidates) >= 4:
+            break
+    return candidates
+
+
+def capture_observed_credentials(run_dir: Path, result: dict) -> list[dict]:
+    """Preserve narrow, source-linked password candidates without claiming login success."""
+    return [register_artifact(run_dir, kind="credential", title="PowerShell password candidate",
+                              value=value, source=str(result.get("command", "")),
+                              evidence="Exact plaintext SecureString assignment in terminal output; authentication unverified",
+                              evidence_backed=True)
+            for value, _line in powershell_password_candidates(result)]
 
 
 def image_metadata(data: bytes) -> dict | None:

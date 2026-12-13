@@ -318,7 +318,8 @@
     if (!value || typeof value !== "object") return;
     applyAppearance({theme: value.theme, glass_hue: value.glass_hue, glass_opacity: value.glass_opacity});
     if (["on", "system", "off"].includes(value.animation_mode)) animationMode = value.animation_mode;
-    if (["hybrid", "local-only", "frontier-only"].includes(value.mode)) $("modeSelect").value = value.mode;
+    const savedMode = value.mode === "frontier-only" ? "oracle-only" : value.mode;
+    if (["hybrid", "local-only", "oracle-only"].includes(savedMode)) $("modeSelect").value = savedMode;
     if (["1", "2", "4", "8", "16", "32"].includes(value.replay_speed)) $("replaySpeed").value = value.replay_speed;
     if (typeof value.replay_skip_idle === "boolean") $("replaySkipIdle").checked = value.replay_skip_idle;
     if (typeof value.fresh_recon === "boolean") $("freshRecon").checked = value.fresh_recon;
@@ -455,7 +456,6 @@
     $("activityFeed").replaceChildren();
     verboseEvents = [];
     $("verboseFeed").replaceChildren();
-    $("objectiveInput").value = "";
     const cached = sessionCache.get(id);
     if (cached) {
       selected = cached.selected;
@@ -567,7 +567,7 @@
       record.check.dataset.flags = String(flagCount);
       record.check.title = flagLabel;
       record.check.setAttribute("aria-label", flagLabel);
-      text(record.sub, `${session.mode} \u00b7 ${session.status} \u00b7 ${session.id.slice(9,15)}`);
+      text(record.sub, `${session.mode === "frontier-only" ? "oracle-only" : session.mode} \u00b7 ${session.status} \u00b7 ${session.id.slice(9,15)}`);
       if (session.status === "finished" && !record.remove) {
         const remove = el("button", "session-delete", "x");
         remove.type = "button";
@@ -682,8 +682,7 @@
       runtimeSelect: cfg.runtime || "wsl", wslDistro: cfg.wsl_distro || "kali-linux",
       wslUser: cfg.wsl_user || "kali",
       scanPorts: cfg.scan_ports || "", configObjective: cfg.objective || "",
-      maxSteps: cfg.max_steps || "20", commandTimeout: cfg.command_timeout_seconds || "45",
-      objectiveInput: cfg.objective || ""
+      maxSteps: cfg.max_steps || "20", commandTimeout: cfg.command_timeout_seconds || "45"
     };
     for (const [id, value] of Object.entries(values)) $(id).value = value;
     renderVpnProfile();
@@ -880,7 +879,9 @@
     if (kind === "oracle_nim_recovery") return ["Oracle reviewing failure", `Worker stopped: ${(event.reason || "unknown").replaceAll("_", " ")} · correction ${event.attempt}`, ""];
     if (kind === "oracle_no_answer_timeout") return ["Oracle produced no answer", `Stopped this request after ${event.seconds || "?"}s without answer content`, "No action was accepted; usage for the interrupted request is unknown."];
     if (kind === "oracle_output_retry_adjusted") return ["Oracle reply recovery", `${(event.reason || "retry").replaceAll("_", " ")} · ${event.reasoning_effort || "configured"} effort · ${event.max_tokens} output tokens`, "No action was accepted from the previous request."];
-    if (kind === "oracle_nim_probe") return ["Oracle probe", "One scoped, read-only command", event.command || ""];
+    if (kind === "oracle_nim_probe") return event.mode === "oracle-only"
+      ? ["Oracle command selected", "Running through the logged Kali terminal", event.command || ""]
+      : ["Oracle probe", "One scoped, read-only command", event.command || ""];
     if (kind === "oracle_nim_resumed") return ["Oracle resumed", "Continuing this session's plan and cycle budget", ""];
     if (kind === "oracle_nim_probe_rejected") return ["Oracle probe needs correction", event.reason || "Probe check failed", `Correction ${event.attempt}`];
     if (kind === "local_command_rejected") return ["Command check rejected", event.reason || "Invalid command", event.command || ""];
@@ -1072,6 +1073,8 @@
       $("metricTools").textContent = "0";
       $("metricModel").textContent = "0";
       $("metricTokens").textContent = "0";
+      $("metricModelCaption").textContent = "Proxy model";
+      $("metricTokensCaption").textContent = "Proxy input + output";
       $("metricFlags").textContent = "0 / 2";
       renderCostSummary();
       $("metricOutcome").textContent = startPending ? "Starting" : "—";
@@ -1082,7 +1085,7 @@
       $("reconCurrentCommand").textContent = "Waiting for the first command";
       $("verboseSession").textContent = startPending ? "Preparing new session" : "No session selected";
       $("verboseStage").textContent = startPending ? "Starting reconnaissance" : "Start a session to see live details.";
-      for (const id of ["delegateButton", "stopLocal", "markSuccess", "finishSession", "resumeOracle"]) $(id).disabled = true;
+      for (const id of ["markSuccess", "finishSession", "resumeOracle"]) $(id).disabled = true;
       $("resumeOracle").classList.add("hidden");
       $("unlimitedBudgetRow").classList.add("hidden");
       $("researchStatus").textContent = "Research: no session selected.";
@@ -1091,14 +1094,19 @@
       return;
     }
     const sum = selected.summary;
-    $("sessionHeading").textContent = `${sum.target} · ${sum.mode}`;
+    $("sessionHeading").textContent = `${sum.target} · ${sum.mode === "frontier-only" ? "oracle-only" : sum.mode}`;
     $("costSession").textContent = `${$("sessionHeading").textContent}${replay ? " · Recorded replay" : ""}`;
     $("sessionState").className = "status-pill" + (["active", "recon"].includes(sum.status) ? "" : " muted");
     $("sessionState").textContent = replay ? "RECORDED REPLAY" :
       sum.termination_reason === "host_interrupted" ? "INTERRUPTED" : sum.status.toUpperCase();
     $("metricTools").textContent = sum.terminal_tool_calls ?? "0";
-    $("metricModel").textContent = sum.local_model_calls ?? "0";
-    $("metricTokens").textContent = ((sum.local_input_tokens || 0) + (sum.local_output_tokens || 0)).toLocaleString();
+    const oracleOnly = ["oracle-only", "frontier-only"].includes(sum.mode);
+    $("metricModel").textContent = oracleOnly ? sum.oracle_model_calls ?? "0" : sum.local_model_calls ?? "0";
+    $("metricModelCaption").textContent = oracleOnly ? "Oracle model" : "Proxy model";
+    $("metricTokens").textContent = (oracleOnly
+      ? (sum.oracle_input_tokens || 0) + (sum.oracle_output_tokens || 0)
+      : (sum.local_input_tokens || 0) + (sum.local_output_tokens || 0)).toLocaleString();
+    $("metricTokensCaption").textContent = oracleOnly ? "Oracle input + output" : "Proxy input + output";
     renderCostSummary(sum);
     const researchLabels = {disabled: "Disabled for this session", enabled_unused: "Enabled · no requests yet",
       requested: "Request in progress", completed: "Last request completed", failed: "Last request failed",
@@ -1118,22 +1126,28 @@
     $("reconProgressTitle").textContent = sum.recon_stage || "Reconnaissance";
     $("reconStage").textContent = sum.recon_command ? "Running now" : "Preparing the next command";
     $("reconCurrentCommand").textContent = sum.recon_command || "Waiting for the next command";
-    $("verboseSession").textContent = `${sum.target} · ${sum.mode}`;
+    $("verboseSession").textContent = `${sum.target} · ${sum.mode === "frontier-only" ? "oracle-only" : sum.mode}`;
     $("verboseStage").textContent = sum.status === "recon" ? `Reconnaissance: ${sum.recon_stage || "Preparing Kali"}` : `Session ${sum.status}`;
     const active = !replay && sum.status === "active";
-    for (const id of ["delegateButton", "stopLocal", "markSuccess", "finishSession"]) $(id).disabled = !active;
-    const canResumeOracle = active && ["nvidia_nim", "openai", "zai"].includes(selected.oracle_provider) && !!selected.activity.oracle_stopped;
+    for (const id of ["markSuccess", "finishSession"]) $(id).disabled = !active;
+    const oracleMode = ["hybrid", "oracle-only", "frontier-only"].includes(sum.mode);
+    const canResumeOracle = active && oracleMode && !selected.pending_approval &&
+      ["nvidia_nim", "openai", "zai"].includes(selected.oracle_provider) && !!selected.activity.oracle_stopped;
     $("resumeOracle").classList.toggle("hidden", !canResumeOracle);
     $("resumeOracle").disabled = !canResumeOracle;
-    if (document.activeElement !== $("stepsInput")) $("stepsInput").value = selected.delegation_limit || 20;
-    if (sum.mode === "frontier-only") $("delegateButton").disabled = true;
-    $("unlimitedBudgetRow").classList.toggle("hidden", !["nvidia_nim", "openai", "zai"].includes(selected.oracle_provider));
+    $("unlimitedBudgetRow").classList.toggle("hidden", !canResumeOracle);
     if (budgetSessionId !== selected.id) { $("unlimitedBudgetInput").checked = selected.oracle_unlimited_budget === true; budgetSessionId = selected.id; }
-    $("oracleIdentity").textContent = selected.oracle_provider === "codex" ? "Oracle / Codex" : `Oracle / ${selected.oracle_provider} / ${selected.oracle_model}`;
-    $("proxyIdentity").textContent = `Proxy / ${selected.proxy_provider} / ${selected.proxy_model}`;
-    $("oraclePlan").textContent = selected.activity.oracle_plan || "The oracle will publish a plan after reviewing reconnaissance.";
+    $("oracleIdentity").textContent = sum.mode === "local-only" ? "Oracle disabled in Proxy-only mode" :
+      selected.oracle_provider === "codex" ? "Oracle / Codex" : `Oracle / ${selected.oracle_provider} / ${selected.oracle_model}`;
+    $("proxyIdentity").textContent = ["oracle-only", "frontier-only"].includes(sum.mode)
+      ? "Proxy disabled in Oracle-only mode" : `Proxy / ${selected.proxy_provider} / ${selected.proxy_model}`;
+    $("oraclePlan").textContent = sum.mode === "local-only" ? "The proxy follows the session objective directly." :
+      selected.activity.oracle_plan || "The oracle will publish a plan after reviewing reconnaissance.";
     const local = selected.activity.local_action;
-    $("localAction").textContent = local ? `${local.thought || "Working"}${local.command ? " · " + local.command : ""}${sum.last_delegate_stop ? " · Stopped: " + sum.last_delegate_stop.replaceAll("_", " ") : ""}` : "Awaiting a delegated objective.";
+    $("localAction").textContent = local ? `${local.thought || "Working"}${local.command ? " · " + local.command : ""}${sum.last_delegate_stop ? " · Stopped: " + sum.last_delegate_stop.replaceAll("_", " ") : ""}` :
+      ["oracle-only", "frontier-only"].includes(sum.mode) ? "Oracle runs Kali commands directly." :
+      sum.mode === "local-only" && selected.proxy_only_auto ? "Proxy is working on the session objective." :
+      "Awaiting a delegated objective.";
     const ports = (selected.recon || []).map(x => `${x.port}/${x.service || "unknown"}`);
     $("reconSummary").textContent = ports.length ? ports.join(" · ") : "No open services reported yet.";
     const approval = selected.pending_approval;
@@ -1143,14 +1157,13 @@
       $("approvalTitle").textContent = check ? "Review flagged command" : "Root authorization";
       $("approvalDescription").textContent = check
         ? `HARP flagged the proxy command: ${approval.reason} The proxy is paused until you decide.`
-        : `${approval.source === "local" ? "Proxy model" : "Oracle"} requested a command requiring root privileges.`;
+        : `${approval.source === "local" && !oracleOnly ? "Proxy model" : "Oracle"} requested a command requiring root privileges.`;
       $("approvalCommand").textContent = approval.command;
       if (check && reviewDialogShownId !== approval.id) {
         reviewDialogShownId = approval.id;
         openApprovalDialog(approval);
       }
     }
-    if (document.activeElement !== $("objectiveInput") && !$("objectiveInput").value.trim()) $("objectiveInput").value = selected.objective || "";
     renderElapsed();
     renderFlags();
     const celebrationId = (replay ? "replay:" : "") + selected.id;
@@ -1893,13 +1906,6 @@
     } catch (error) { startPending = false; startingAt = null; toast(error.message, true); }
     renderStartStop();
   });
-  $("delegateButton").addEventListener("click", () => {
-    const objective = $("objectiveInput").value.trim();
-    if (!objective) { toast("Enter a proxy objective", true); return; }
-    if (selected && objective !== selected.objective && !confirm("This changes the predeclared objective and will count as human tactical help. Continue?")) return;
-    sessionAction("delegate", {objective, steps: Number($("stepsInput").value), unbridled: $("unbridledInput").checked});
-  });
-  $("stopLocal").addEventListener("click", () => sessionAction("stop"));
   $("resumeOracle").addEventListener("click", () => sessionAction("resume-oracle", {unlimited_budget: $("unlimitedBudgetInput").checked}));
   $("markSuccess").addEventListener("click", () => sessionAction("success", {evidence: $("successEvidence").value.trim()}));
   $("finishSession").addEventListener("click", () => {
