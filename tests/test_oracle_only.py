@@ -56,6 +56,31 @@ class OracleOnlyTests(unittest.TestCase):
         self.assertIsNone(harp_nim.infer_observed_credential_test(guessed, [observed]))
         self.assertIsNotNone(harp_strategy.credential_test_issue(guessed, [observed]))
 
+    def test_normal_hashcat_crack_supports_one_literal_login_and_artifact(self):
+        observed = {"command": "hashcat -m 18200 sample.hash words.txt </dev/null",
+                    "exit_code": 0,
+                    "output": ("$krb5asrep$23$LAB\\USER:deadbeef:Lab!Candidate42\n"
+                               "Status...........: Cracked\n")}
+        for command in ("netexec winrm 192.0.2.10 -u operator -p 'Lab!Candidate42'",
+                        "smbclient -L //192.0.2.10 -U 'operator%Lab!Candidate42'"):
+            decision = {"check": {"action": "credential_validation"}, "oracle_command": command}
+            self.assertEqual(harp_nim.infer_observed_credential_test(decision, [observed]), 1)
+            self.assertIsNone(harp_strategy.credential_test_issue(decision, [observed]))
+            self.assertEqual(decision["credential_test"]["max_attempts"], 1)
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as name:
+            path = Path(name)
+            state = self.session(path)
+            state["observations"].append(observed)
+            harp.save_session(path, state)
+            proposal = {"kind": "credential", "title": "Offline crack", "value": "Lab!Candidate42"}
+            self.assertIsNotNone(harp_artifacts.capture_model_artifact(path, state, proposal))
+            state["observations"][0]["output"] = "Status...........: Running\nCandidates.#01...: Lab!Candidate42 -> next\n"
+            state["observations"][0]["command"] = "hashcat -m 18200 sample.hash words.txt"
+            proposal["value"] = "Lab!Candidate42"
+            other = path / "negative"
+            other.mkdir()
+            self.assertIsNone(harp_artifacts.capture_model_artifact(other, state, proposal))
+
     def test_oracle_can_record_an_evidence_backed_artifact_when_stopping(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as name:
             path = Path(name)
@@ -148,6 +173,33 @@ class OracleOnlyTests(unittest.TestCase):
         oracle.assert_called_once_with(run_dir)
         self.assertEqual(state.jobs, ["start session", "hosted oracle"])
         handler._json.assert_called_once_with(202, {"job": "start session"})
+
+    def test_resume_after_strategy_stop_resets_rejection_window(self):
+        with tempfile.TemporaryDirectory(dir=Path.cwd()) as name:
+            runs = Path(name) / "runs"
+            path = runs / "20261213-000000-abcdef"
+            path.mkdir(parents=True)
+            session = self.session(path)
+            session["strategy_rejections"] = 3
+            session["strategy_recovery_attempted"] = True
+            session["strategy_feedback"] = {"error": "Earlier evidence was rejected"}
+            harp.save_session(path, session)
+            harp.append_event(path, {"type": "oracle_nim_stopped", "reason": "strategy_no_progress"})
+            handler = object.__new__(harp_web.HARPRequestHandler)
+            handler.path = f"/api/sessions/{path.name}/resume-oracle"
+            handler.server = SimpleNamespace(state=SimpleNamespace(
+                submit=lambda _label, action, _id: (action(), "job")[1]))
+            handler._authorized = Mock(return_value=True)
+            handler._body = Mock(return_value={})
+            handler._json = Mock()
+            with patch.object(harp_web, "RUNS", runs), patch.object(harp_nim, "run") as oracle:
+                handler.do_POST()
+            oracle.assert_called_once_with(path)
+            resumed = harp.load_session(path)
+            self.assertEqual(resumed["strategy_rejections"], 0)
+            self.assertNotIn("strategy_recovery_attempted", resumed)
+            self.assertEqual(resumed["strategy_feedback"], session["strategy_feedback"])
+            handler._json.assert_called_once_with(202, {"job": "job"})
 
     def test_oracle_only_configuration_requires_oracle_but_not_proxy(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as name:

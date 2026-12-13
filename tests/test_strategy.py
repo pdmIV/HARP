@@ -181,6 +181,25 @@ class StrategyTests(unittest.TestCase):
                            "output": "0123456789abcdef0123456789abcdef:recovered-demo\n"}
         self.assertIsNone(strategy.credential_test_issue(decision, observations))
 
+    def test_normal_hashcat_cracked_line_is_proof_but_progress_is_not(self):
+        cracked = {"command": "hashcat -m 18200 sample.hash words.txt </dev/null",
+                   "exit_code": 0,
+                   "output": ("$krb5asrep$23$LAB\\USER:deadbeef:recovered-demo\n"
+                              "Status...........: Cracked\n"
+                              "Candidates.#01...: recovered-demo -> another-value\n")}
+        self.assertTrue(strategy.hashcat_recovered_value(cracked, "recovered-demo"))
+        decision = {"check": {"action": "credential_validation"},
+                    "credential_test": {"rationale": "One offline crack", "max_attempts": 1,
+                        "candidates": [{"observation": 1, "value": "recovered-demo",
+                                        "quote": "Paraphrased recovered value"}]}}
+        self.assertIsNone(strategy.credential_test_issue(decision, [cracked]))
+        self.assertIn("$krb5asrep$", decision["credential_test"]["candidates"][0]["quote"])
+        cracked["output"] = ("Status...........: Cracked\n"
+                             "Candidates.#01...: recovered-demo -> another-value\n")
+        self.assertIsNone(strategy.hashcat_recovered_value(cracked, "recovered-demo"))
+        cracked["output"] = "$krb5asrep$23$LAB\\USER:deadbeef:recovered-demo\nStatus...........: Running\n"
+        self.assertIsNone(strategy.hashcat_recovered_value(cracked, "recovered-demo"))
+
     def test_hashcat_interactive_abort_is_a_tool_error(self):
         result = {"command": "hashcat -m 18200 sample.hash words.txt", "exit_code": 0,
                   "output": "Status...........: Aborted (Checkpoint)\nshow exit: 0\n"}

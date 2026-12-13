@@ -160,6 +160,13 @@ def hashcat_recovered_value(observation, value):
         for line in output.splitlines():
             if line.strip() == value:
                 return line
+            # A normal Hashcat crack prints hash:plaintext before its status
+            # report. The prefix must look like a hash, not a progress field.
+            prefix, separator, plaintext = line.rstrip().rpartition(":")
+            if (separator and plaintext == value and
+                    (prefix.startswith("$") or re.fullmatch(r"[0-9a-fA-F]{16,}", prefix)
+                     or re.fullmatch(r"[0-9a-fA-F]{16,}", prefix.rsplit(":", 1)[-1]))):
+                return line
     if "--show" in command:
         for line in output.splitlines():
             if re.fullmatch(r"\S{8,}:" + re.escape(value) + r"\s*", line):

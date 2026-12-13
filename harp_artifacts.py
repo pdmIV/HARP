@@ -312,6 +312,10 @@ def capture_model_artifact(run_dir: Path, session: dict, proposal: dict) -> dict
                     or title.lower() not in observation.get("command", "").lower()):
                 continue
         if value in observation.get("output", ""):
+            if kind == "credential" and re.search(r"\bhashcat\b", str(observation.get("command", "")), re.I):
+                import harp_strategy
+                if not harp_strategy.hashcat_recovered_value(observation, value):
+                    continue
             return register_artifact(run_dir, kind=kind, title=title, value=value,
                                      source=observation["command"], evidence="Exact value appears in terminal output",
                                      evidence_backed=True)

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Recognize Hashcat's normal `hash:plaintext` result when its status is `Cracked`, use it as credential provenance for one literal Oracle only login check, and reject progress-only candidates as credential artifacts. Reset consecutive strategy rejections on manual oracle resume while preserving correction feedback.
 - Preserve literal plaintext password candidates recovered from PowerShell `ConvertTo-SecureString -AsPlainText` output as evidence-backed credential artifacts. In Oracle only, derive a one-attempt credential test from that exact observation when the oracle proposes one literal login check, avoiding a repeated missing-`credential_test` rejection. Accept optional evidence-backed artifact proposals from the oracle.
 - Move **Resume oracle** beside the session start/stop button and show it only for a stopped, active hosted oracle with no pending approval. Remove the manual delegation card and its dashboard API action; keep model-directed delegation inside HARP.
 - Start Proxy only runs automatically after reconnaissance without requiring an oracle key. Continue across productive delegation limits, stop at real blockers or no progress, resume after approved root commands, and distinguish proxy-only progress and usage in the dashboard.

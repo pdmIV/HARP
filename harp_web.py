@@ -861,7 +861,8 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                     raise ValueError("Only active hosted-oracle sessions can resume the oracle")
                 if session.get("pending_root_command"):
                     raise ValueError("Decide the pending root command before resuming the oracle")
-                if not latest_activity(run_dir)["oracle_stopped"]:
+                stopped_reason = latest_activity(run_dir)["oracle_stopped"]
+                if not stopped_reason:
                     raise ValueError("The hosted oracle has not stopped")
                 unlimited_budget = body.get("unlimited_budget", session["config"]["oracle"].get("unlimited_budget", False))
                 if not isinstance(unlimited_budget, bool):
@@ -871,6 +872,13 @@ class HARPRequestHandler(BaseHTTPRequestHandler):
                     raise ValueError("Oracle cycle budget is exhausted")
                 def resume_oracle():
                     current = harp.load_session(run_dir)
+                    if stopped_reason == "strategy_no_progress":
+                        # Rejections are consecutive attempts within one oracle run. An
+                        # explicit resume gets a fresh correction window, while the last
+                        # validation feedback remains available to the model.
+                        current["strategy_rejections"] = 0
+                        current.pop("strategy_recovery_attempted", None)
+                        harp.save_session(run_dir, current)
                     if unlimited_budget != (current["config"]["oracle"].get("unlimited_budget") is True):
                         current["config"]["oracle"]["unlimited_budget"] = unlimited_budget
                         harp.save_session(run_dir, current)

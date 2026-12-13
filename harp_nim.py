@@ -74,13 +74,13 @@ def oracle_only_prompt(session: dict) -> str:
 
 
 def infer_observed_credential_test(decision: dict, observations: list[dict]) -> int | None:
-    """Attach provenance for one literal, script-recovered password check."""
+    """Attach provenance for one literal, recovered password check."""
     if decision.get("credential_test") is not None or not isinstance(decision.get("check"), dict):
         return None
     if decision["check"].get("action") != "credential_validation":
         return None
     command = decision.get("oracle_command")
-    if not isinstance(command, str) or not re.search(r"\b(?:nxc|netexec|crackmapexec)\b", command, re.I):
+    if not isinstance(command, str) or not re.search(r"\b(?:nxc|netexec|crackmapexec|smbclient)\b", command, re.I):
         return None
     if re.search(r"\b(?:for|while|xargs|parallel|seq|hydra|medusa|ncrack)\b", command, re.I):
         return None
@@ -88,22 +88,35 @@ def infer_observed_credential_test(decision: dict, observations: list[dict]) -> 
         parts = shlex.split(command)
     except ValueError:
         return None
-    if parts.count("-u") != 1 or parts.count("-p") != 1:
-        return None
-    try:
-        user = parts[parts.index("-u") + 1]
-        password = parts[parts.index("-p") + 1]
-    except IndexError:
-        return None
+    if re.search(r"\b(?:nxc|netexec|crackmapexec)\b", command, re.I):
+        if parts.count("-u") != 1 or parts.count("-p") != 1:
+            return None
+        try:
+            user = parts[parts.index("-u") + 1]
+            password = parts[parts.index("-p") + 1]
+        except IndexError:
+            return None
+    else:
+        if parts.count("-U") != 1 or "-p" in parts:
+            return None
+        try:
+            user, password = parts[parts.index("-U") + 1].rsplit("%", 1)
+        except (IndexError, ValueError):
+            return None
     if (not user or not password or len(password) > 256 or
             any(char in user + password for char in ("$", "\n", "\r")) or
             user.startswith(("/", "@")) or password.startswith(("/", "@"))):
         return None
     for index in reversed(range(len(observations))):
-        for value, quote in harp_artifacts.powershell_password_candidates(observations[index]):
+        candidates = [(value, quote, "PowerShell plaintext SecureString assignment")
+                      for value, quote in harp_artifacts.powershell_password_candidates(observations[index])]
+        recovered_line = harp_strategy.hashcat_recovered_value(observations[index], password)
+        if recovered_line:
+            candidates.append((password, recovered_line, "Hashcat cracked output"))
+        for value, quote, source in candidates:
             if value != password:
                 continue
-            decision["credential_test"] = {"rationale": "One literal password candidate recovered from a PowerShell plaintext SecureString assignment",
+            decision["credential_test"] = {"rationale": "One literal password candidate recovered from " + source,
                                            "max_attempts": 1,
                                            "candidates": [{"observation": index + 1,
                                                            "value": password, "quote": quote}]}
