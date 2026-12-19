@@ -56,7 +56,7 @@ def main():
     args = parser.parse_args()
     wheel = check_contents(args.dist.resolve())
     with tempfile.TemporaryDirectory(prefix="harp-package-") as temp:
-        root = Path(temp)
+        root = Path(temp).resolve()
         environment = root / "venv"
         venv.EnvBuilder(with_pip=True).create(environment)
         binaries = environment / ("Scripts" if os.name == "nt" else "bin")
@@ -131,8 +131,26 @@ def main():
                      "assert harp_paths.data_dir() != harp_paths.assets_dir(); "
                      "assert not harp_paths.assets_dir().joinpath('harp.json').exists()"])
             finally:
-                process.terminate()
+                if process.poll() is None:
+                    if os.name == "nt":
+                        # Stop the Python server along with the harp-ai.exe launcher.
+                        # Terminating only the launcher leaves dashboard.log locked.
+                        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                       check=True, timeout=15, stdout=subprocess.DEVNULL)
+                    else:
+                        process.terminate()
                 process.wait(timeout=10)
+        # Windows may still be releasing inherited handles after taskkill returns.
+        if os.name == "nt":
+            deadline = time.monotonic() + 5
+            while True:
+                try:
+                    (root / "dashboard.log").unlink()
+                    break
+                except PermissionError as error:
+                    if error.winerror != 32 or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.1)
     print("Installed wheel: CLI, dashboard assets, provider scope and data isolation passed.")
     if args.skip_http:
         print("HTTP requests explicitly skipped; dashboard startup and direct static serving checked.")
