@@ -85,6 +85,7 @@ def draft_config() -> dict:
     cfg = json.loads((ASSETS / "harp.htb.example.json").read_text(encoding="utf-8"))
     if os.name != "nt":
         cfg["runtime"] = "native"
+        cfg.pop("htb_vpn_location", None)  # Let load_config apply the native default.
     cfg["target"] = ""
     for role in ("local", "oracle"):
         cfg[role].update(provider="", model="")
