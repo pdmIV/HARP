@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import tarfile
 import tempfile
@@ -56,7 +57,7 @@ def main():
     args = parser.parse_args()
     wheel = check_contents(args.dist.resolve())
     with tempfile.TemporaryDirectory(prefix="harp-package-") as temp:
-        root = Path(temp)
+        root = Path(temp).resolve()
         environment = root / "venv"
         venv.EnvBuilder(with_pip=True).create(environment)
         binaries = environment / ("Scripts" if os.name == "nt" else "bin")
@@ -95,6 +96,7 @@ def main():
              "assert b'<!doctype html>' in handler.wfile.getvalue().lower(); "
              "assert harp_web.draft_config()['target'] == ''"])
 
+        dashboard_pid = None
         with (root / "dashboard.log").open("w+") as log:
             process = subprocess.Popen([str(command), "--no-browser", "--port", "0"], cwd=root,
                                        env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -107,6 +109,7 @@ def main():
                         raise RuntimeError("Installed dashboard failed to start: " + log.read())
                     time.sleep(0.1)
                 record = json.loads(control.read_text())
+                dashboard_pid = record["pid"]
                 url = "http://127.0.0.1:" + str(record["port"])
                 paths = () if args.skip_http else ("/", "/app.js", "/app.css", "/favicon.svg", "/fonts/Chomsky.woff2", "/api/state")
                 for path in paths:
@@ -131,7 +134,17 @@ def main():
                      "assert harp_paths.data_dir() != harp_paths.assets_dir(); "
                      "assert not harp_paths.assets_dir().joinpath('harp.json').exists()"])
             finally:
-                process.terminate()
+                if os.name != "nt":
+                    process.terminate()
+                elif process.poll() is None:
+                    # Stop the actual server first. The Windows launchers exit
+                    # after their child releases dashboard.log and the venv.
+                    if dashboard_pid is not None:
+                        os.kill(dashboard_pid, signal.SIGTERM)
+                    else:
+                        # Startup failed before the server reported its PID.
+                        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                       check=True, timeout=15, stdout=subprocess.DEVNULL)
                 process.wait(timeout=10)
     print("Installed wheel: CLI, dashboard assets, provider scope and data isolation passed.")
     if args.skip_http:
